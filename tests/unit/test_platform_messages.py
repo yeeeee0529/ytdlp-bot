@@ -137,6 +137,17 @@ def test_progress_and_final() -> None:
     assert "失敗" in final_fail
     assert "媒體傳輸失敗" in final_fail
 
+    source_denied = render_final(
+        FinalOutcomeView(
+            job_id=jid,
+            outcome="failed",
+            message_key="outcome.failed",
+            error_code=FailureCode.SOURCE_ACCESS_DENIED,
+        )
+    )
+    assert "來源網站拒絕下載請求" in source_denied
+    assert "聯絡管理員" in source_denied
+
 
 def test_user_error_and_helpers() -> None:
     text = render_command_result(

@@ -134,6 +134,7 @@ def failure(
 _DEFAULT_RETRYABLE: frozenset[FailureCode] = frozenset(
     {
         FailureCode.ACKNOWLEDGEMENT_FAILED,
+        FailureCode.SOURCE_ACCESS_DENIED,
         FailureCode.DOWNLOAD_FAILED,
         FailureCode.PLATFORM_RATE_LIMITED,
         FailureCode.PLATFORM_UNAVAILABLE,

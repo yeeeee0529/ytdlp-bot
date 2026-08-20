@@ -138,10 +138,11 @@ docker compose up -d
 | 容量拒絕增加 | 儲存逼近上限且無可回收成品（或皆有 active lease） | 調高 `capacity_bytes`、清磁碟，或等待下載中的連結結束後再試 |
 | cleanup 錯誤 | 刪除重試卡住 | 檢查檔案權限與 artifact lease |
 | worker 啟動失敗 | 媒體管線異常 | 確認映像內 FFmpeg/yt-dlp；CI 才使用 fixture mode |
+| `SOURCE_ACCESS_DENIED`／HTTP 401 或 403 | 來源拒絕媒體請求；可能與過期的 yt-dlp player client、出口 IP 信譽、VPN／proxy 或來源端限流有關 | 先使用目前 lockfile 重建映像並以受控公開網址重試；若持續發生，再檢查出口網路、proxy 與 IP 條件 |
 
 備份：停止寫入後複製 `state/` 下 SQLite 與 WAL/SHM，以及 `data/artifacts/`。還原至空 volume 後再啟動。
 
-升級：拉取映像、`docker compose up -d`、確認 `/readyz`、執行受控即時煙霧測試。
+升級：拉取或重建映像、執行 `docker compose up -d --force-recreate`、確認 `/readyz`、核對執行中映像的 yt-dlp 版本，再執行受控即時煙霧測試。
 
 ## 即時煙霧測試（手動）
 

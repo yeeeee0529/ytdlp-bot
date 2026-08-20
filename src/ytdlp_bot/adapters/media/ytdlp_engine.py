@@ -254,6 +254,8 @@ def classify_ytdlp_error(message: str) -> str:
         return FailureCode.UNSUPPORTED_SOURCE.value
     if "private" in lower or "unavailable" in lower:
         return FailureCode.UNSUPPORTED_SOURCE.value
+    if "http error 401" in lower or "http error 403" in lower or "forbidden" in lower:
+        return FailureCode.SOURCE_ACCESS_DENIED.value
     if "network" in lower or "timeout" in lower or "connection" in lower:
         return FailureCode.DOWNLOAD_FAILED.value
     return FailureCode.DOWNLOAD_FAILED.value

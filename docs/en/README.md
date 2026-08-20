@@ -143,10 +143,11 @@ Health: private `/healthz` (liveness) and `/readyz` (readiness). Public download
 | Capacity denials rising | Near limit with nothing reclaimable (or all candidates leased) | Raise `capacity_bytes`, free disk, or wait for active downloads to finish |
 | Cleanup last_error set | Deletion retry stuck | Check filesystem permissions and artifact leases |
 | Worker spawn failures | Media pipeline unhealthy | Verify FFmpeg/yt-dlp in image; enable fixture mode only for CI |
+| `SOURCE_ACCESS_DENIED` / HTTP 401 or 403 | The source rejected the media request; stale yt-dlp player clients, egress IP reputation, VPN/proxy use, or source-side throttling may be involved | Rebuild with the current lockfile first, then retry a controlled public URL; if it persists, inspect egress/proxy/IP conditions |
 
 Backup: stop writers, copy SQLite + WAL/SHM under `state/`, copy `data/artifacts/`. Restore onto empty volumes before starting.
 
-Upgrade: pull image, `docker compose up -d`, confirm `/readyz`, run controlled live smoke.
+Upgrade: pull or rebuild the image, run `docker compose up -d --force-recreate`, confirm `/readyz`, verify the running image's yt-dlp version, then run a controlled live smoke.
 
 ## Live smoke (manual)
 

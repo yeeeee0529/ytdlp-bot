@@ -147,6 +147,11 @@ def test_ytdlp_options_lockdown() -> None:
     assert o2.raw["postprocessors"]
     assert "%(title)" in str(o2.raw["outtmpl"])
     assert classify_ytdlp_error("Sign in to confirm") == "AUTHENTICATION_REQUIRED"
+    assert (
+        classify_ytdlp_error("unable to download video data: HTTP Error 403: Forbidden")
+        == "SOURCE_ACCESS_DENIED"
+    )
+    assert classify_ytdlp_error("HTTP Error 401: Unauthorized") == "SOURCE_ACCESS_DENIED"
     assert classify_ytdlp_error("network timeout") == "DOWNLOAD_FAILED"
     assert classify_ytdlp_error("Requested format is not available") == "NO_MATCHING_FORMAT"
     meta = inspect_metadata_fixture(

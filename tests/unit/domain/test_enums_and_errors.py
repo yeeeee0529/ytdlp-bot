@@ -81,6 +81,7 @@ def test_failure_codes_match_design_set() -> None:
         "DRM_UNSUPPORTED",
         "NO_MATCHING_FORMAT",
         "AUDIO_ONLY_SOURCE",
+        "SOURCE_ACCESS_DENIED",
         "DOWNLOAD_FAILED",
         "POST_PROCESSING_FAILED",
         "PLAYLIST_ALL_FAILED",
@@ -128,6 +129,7 @@ def test_domain_error_exposes_code() -> None:
 
 @pytest.mark.unit
 def test_default_retryable_classification() -> None:
+    assert default_retryable(FailureCode.SOURCE_ACCESS_DENIED) is True
     assert default_retryable(FailureCode.DOWNLOAD_FAILED) is True
     assert default_retryable(FailureCode.INVALID_URL) is False
 

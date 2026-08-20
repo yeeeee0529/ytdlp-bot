@@ -56,6 +56,7 @@
   "failure.drm_unsupported": "不支援受保護內容。",
   "failure.no_matching_format": "在指定畫質上限內找不到可用格式。",
   "failure.audio_only_source": "此來源為純音訊，請改用 /ytmp3。",
+  "failure.source_access_denied": "來源網站拒絕下載請求，請稍後再試；若持續發生，請聯絡管理員更新下載元件或檢查出口網路。",
   "failure.download_failed": "媒體傳輸失敗。",
   "failure.post_processing_failed": "媒體後處理或驗證失敗。",
   "failure.playlist_all_failed": "播放清單沒有任何成功項目。",
