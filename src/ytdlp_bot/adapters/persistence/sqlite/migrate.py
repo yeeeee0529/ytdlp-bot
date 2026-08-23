@@ -63,6 +63,11 @@ async def applied_migrations(conn: aiosqlite.Connection) -> dict[int, str]:
     return {int(r[0]): str(r[1]) for r in rows}
 
 
+def _sql_string_literal(value: str) -> str:
+    """Quote a value as a SQLite string literal (safe for generated values)."""
+    return "'" + value.replace("'", "''") + "'"
+
+
 async def apply_migrations(
     conn: aiosqlite.Connection,
     *,
@@ -91,20 +96,32 @@ async def apply_migrations(
         if backup_dir is not None and migration.version > 1:
             backup_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         try:
-            # executescript auto-commits; apply whole migration then record.
-            await conn.executescript(migration.sql)
-            await conn.execute(
-                """
-                INSERT INTO schema_migrations(version, name, checksum, applied_at)
-                VALUES (?, ?, ?, ?)
-                """,
-                (migration.version, migration.name, migration.checksum, now_ms),
+            record = (
+                "INSERT INTO schema_migrations(version, name, checksum, applied_at) VALUES ("
+                f"{migration.version}, {_sql_string_literal(migration.name)}, "
+                f"{_sql_string_literal(migration.checksum)}, {now_ms});"
             )
-            await conn.commit()
+            # The schema change and the version record commit in ONE transaction:
+            # a failure rolls both back, so a restart retries cleanly instead of
+            # re-running a partially applied schema (e.g. duplicate column).
+            # PRAGMAs must run outside the transaction; foreign_keys is toggled
+            # off for table-rebuild migrations (official SQLite ALTER procedure)
+            # and restored afterwards in both the success and failure paths.
+            script = (
+                "PRAGMA foreign_keys=OFF;\n"
+                "BEGIN;\n"
+                f"{migration.sql}\n"
+                f"{record}\n"
+                "COMMIT;\n"
+                "PRAGMA foreign_keys=ON;\n"
+            )
+            await conn.executescript(script)
             applied_versions.append(migration.version)
         except Exception as exc:
             with contextlib.suppress(Exception):
                 await conn.rollback()
+            with contextlib.suppress(Exception):
+                await conn.execute("PRAGMA foreign_keys=ON")
             raise DatabaseError(
                 f"migration {migration.version} failed: {sanitize_exception(exc)}"
             ) from exc

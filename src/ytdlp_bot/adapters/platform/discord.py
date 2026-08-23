@@ -31,6 +31,7 @@ from ytdlp_bot.domain.enums import (
     Platform,
     PlatformErrorCode,
     UploadOutcome,
+    VideoFormat,
     VideoQuality,
 )
 from ytdlp_bot.domain.identity import Identity, JobId, MessageContext, MessageReference
@@ -62,6 +63,7 @@ class SlashCommandSpec:
 def canonical_slash_command_specs() -> tuple[SlashCommandSpec, ...]:
     """Exact six canonical Discord application commands (schema snapshot source)."""
     qualities = tuple(q.value for q in VideoQuality)
+    formats = tuple(f.value for f in VideoFormat)
     bitrates = tuple(b.value for b in AudioBitrate)
     return (
         SlashCommandSpec(
@@ -70,6 +72,7 @@ def canonical_slash_command_specs() -> tuple[SlashCommandSpec, ...]:
             options=(
                 SlashOptionSpec("url", "媒體網址", required=True),
                 SlashOptionSpec("quality", "解析度上限", choices=qualities),
+                SlashOptionSpec("format", "輸出容器格式", choices=formats),
             ),
         ),
         SlashCommandSpec(
@@ -134,6 +137,8 @@ def registered_command_names() -> tuple[str, ...]:
 class DiscordPlatformAdapter:
     upload_limit_bytes: int = 10_485_760
     bot_token: str = ""
+    default_video_format: VideoFormat = VideoFormat.MOV
+    allowed_video_formats: tuple[VideoFormat, ...] = tuple(VideoFormat)
     command_handler: CommandHandler | None = None
     access_probe: object | None = None
     calls: list[tuple[str, object]] = field(default_factory=list)
@@ -145,6 +150,7 @@ class DiscordPlatformAdapter:
 
     def command_schema_snapshot(self) -> list[dict[str, Any]]:
         """Deterministic schema for tests (no Discord SDK required)."""
+        allowed_format_values = {f.value for f in self.allowed_video_formats}
         out: list[dict[str, Any]] = []
         for spec in canonical_slash_command_specs():
             out.append(
@@ -156,7 +162,15 @@ class DiscordPlatformAdapter:
                             "name": opt.name,
                             "description": opt.description,
                             "required": opt.required,
-                            "choices": list(opt.choices),
+                            "choices": [
+                                c
+                                for c in opt.choices
+                                if not (
+                                    spec.name == CommandName.YTDL.value
+                                    and opt.name == "format"
+                                    and c not in allowed_format_values
+                                )
+                            ],
                         }
                         for opt in spec.options
                     ],
@@ -183,6 +197,8 @@ class DiscordPlatformAdapter:
             text=text,
             upload_limit_bytes=limit,
             received_at=received_at,
+            default_video_format=self.default_video_format,
+            allowed_video_formats=self.allowed_video_formats,
         )
 
     def normalize_slash(
@@ -195,6 +211,7 @@ class DiscordPlatformAdapter:
         url: str | None = None,
         quality: str | None = None,
         bitrate: str | None = None,
+        format: str | None = None,
         job_id: str | None = None,
         renew: bool = False,
         admin_action_name: str | None = None,
@@ -216,6 +233,9 @@ class DiscordPlatformAdapter:
             url=url,
             quality=quality,
             bitrate=bitrate,
+            format=format,
+            default_video_format=self.default_video_format,
+            allowed_video_formats=self.allowed_video_formats,
             job_id=job_id,
             renew=renew,
             admin_action=admin_action,
@@ -359,12 +379,26 @@ class DiscordPlatformAdapter:
                 await interaction.followup.send("已處理。", ephemeral=True)
 
         @tree.command(name="ytdl", description=_DESC[CommandName.YTDL])
-        @app_commands.describe(url="媒體網址", quality="解析度上限")
+        @app_commands.describe(url="媒體網址", quality="解析度上限", format="輸出容器格式")
         @app_commands.choices(
-            quality=[app_commands.Choice(name=q.value, value=q.value) for q in VideoQuality]
+            quality=[app_commands.Choice(name=q.value, value=q.value) for q in VideoQuality],
+            format=[
+                app_commands.Choice(name=f.value, value=f.value) for f in self.allowed_video_formats
+            ],
         )
-        async def ytdl(interaction: Any, url: str, quality: str = VideoQuality.BEST.value) -> None:
-            await _dispatch(interaction, CommandName.YTDL, url=url, quality=quality)
+        async def ytdl(
+            interaction: Any,
+            url: str,
+            quality: str = VideoQuality.BEST.value,
+            format: str | None = None,
+        ) -> None:
+            await _dispatch(
+                interaction,
+                CommandName.YTDL,
+                url=url,
+                quality=quality,
+                format=format or self.default_video_format.value,
+            )
 
         names.append("ytdl")
 

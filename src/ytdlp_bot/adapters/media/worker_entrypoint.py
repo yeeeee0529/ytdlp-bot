@@ -16,7 +16,19 @@ from ytdlp_bot.adapters.media.ytdlp_engine import (
     options_for_request,
     run_ytdlp_download,
 )
-from ytdlp_bot.domain.enums import AudioBitrate, FailureCode, MediaMode, VideoQuality, WorkerPhase
+from ytdlp_bot.domain.enums import (
+    AudioBitrate,
+    FailureCode,
+    MediaMode,
+    VideoFormat,
+    VideoQuality,
+    WorkerPhase,
+)
+from ytdlp_bot.domain.format_policy import (
+    media_extension_for_format,
+    media_type_for_extension,
+    media_type_for_format,
+)
 
 
 def _emit(
@@ -58,6 +70,7 @@ def main(argv: list[str] | None = None) -> int:
         mode = MediaMode(req.mode)
         quality = VideoQuality(req.video_quality) if req.video_quality else None
         bitrate = AudioBitrate(req.audio_bitrate) if req.audio_bitrate else None
+        video_format = VideoFormat(req.video_format) if req.video_format else VideoFormat.MOV
         workspace = Path(req.workspace_path)
         workspace.mkdir(parents=True, exist_ok=True)
 
@@ -69,6 +82,7 @@ def main(argv: list[str] | None = None) -> int:
             mode=mode,
             quality=quality,
             bitrate=bitrate,
+            video_format=video_format,
             workspace=str(workspace),
             proxy_url=req.proxy_url,
             network_attempts=req.network_attempts,
@@ -84,10 +98,11 @@ def main(argv: list[str] | None = None) -> int:
                 media_type = "audio/mpeg"
                 name = "audio.mp3"
             else:
-                out = workspace / "video.mp4"
+                ext = media_extension_for_format(video_format)
+                out = workspace / f"video.{ext}"
                 out.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64)
-                media_type = "video/mp4"
-                name = "video.mp4"
+                media_type = media_type_for_format(video_format).value
+                name = f"video.{ext}"
         else:
             out, media_title = run_ytdlp_download(req.source_url, opts, workspace=workspace)
             current_phase = WorkerPhase.POST_PROCESSING
@@ -101,8 +116,14 @@ def main(argv: list[str] | None = None) -> int:
                     error_code="AUDIO_ONLY_SOURCE",
                 )
                 return 1
-            media_type = "audio/mpeg" if mode is MediaMode.AUDIO else "video/mp4"
-            ext = out.suffix.lstrip(".") or ("mp3" if mode is MediaMode.AUDIO else "mp4")
+            ext = out.suffix.lstrip(".") or (
+                "mp3" if mode is MediaMode.AUDIO else media_extension_for_format(video_format)
+            )
+            media_type = (
+                "audio/mpeg"
+                if mode is MediaMode.AUDIO
+                else (media_type_for_extension(ext) or media_type_for_format(video_format)).value
+            )
             # Prefer original title; fallback to on-disk name (title-based outtmpl).
             name = build_artifact_display_name(media_title, ext) if media_title else out.name
 

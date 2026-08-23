@@ -15,7 +15,7 @@ from ytdlp_bot.config import (
     parse_byte_size,
     parse_duration_seconds,
 )
-from ytdlp_bot.domain.enums import AccessMode, Platform
+from ytdlp_bot.domain.enums import AccessMode, Platform, VideoFormat
 
 
 def _secrets() -> tuple[dict[str, str], object]:
@@ -105,6 +105,75 @@ def test_load_minimal_valid(tmp_path: Path) -> None:
     assert cfg.startup_summary()["cookie_file_configured"] is False
     assert "telegram-token-canary" not in str(cfg.startup_summary())
     assert "S" * 32 not in str(cfg.startup_summary())
+
+
+@pytest.mark.unit
+def test_video_formats_and_default_parsed(tmp_path: Path) -> None:
+    _, reader = _secrets()
+    cfg_path, art, db = _layout(tmp_path)
+    text = minimal_valid_toml(artifact_root=str(art), database_path=str(db))
+    text = text.replace(
+        'default_video_format = "mov"',
+        'default_video_format = "mov"\nvideo_formats = ["mov", "mp4"]',
+    )
+    cfg = load_static_config(
+        text,
+        config_path=cfg_path,
+        secret_reader=reader,  # type: ignore[arg-type]
+        check_writable=False,
+    )
+    assert cfg.media.video_formats == (VideoFormat.MOV, VideoFormat.MP4)
+    assert cfg.media.default_video_format is VideoFormat.MOV
+
+
+@pytest.mark.unit
+def test_video_formats_defaults_to_all(tmp_path: Path) -> None:
+    _, reader = _secrets()
+    cfg_path, art, db = _layout(tmp_path)
+    text = minimal_valid_toml(artifact_root=str(art), database_path=str(db))
+    cfg = load_static_config(
+        text,
+        config_path=cfg_path,
+        secret_reader=reader,  # type: ignore[arg-type]
+        check_writable=False,
+    )
+    assert cfg.media.video_formats == tuple(VideoFormat)
+
+
+@pytest.mark.unit
+def test_default_video_format_must_be_listed(tmp_path: Path) -> None:
+    _, reader = _secrets()
+    cfg_path, art, db = _layout(tmp_path)
+    text = minimal_valid_toml(artifact_root=str(art), database_path=str(db))
+    text = text.replace(
+        'default_video_format = "mov"',
+        'default_video_format = "mov"\nvideo_formats = ["mp4"]',
+    )
+    with pytest.raises(ConfigurationError, match="default_video_format"):
+        load_static_config(
+            text,
+            config_path=cfg_path,
+            secret_reader=reader,  # type: ignore[arg-type]
+            check_writable=False,
+        )
+
+
+@pytest.mark.unit
+def test_empty_video_formats_rejected(tmp_path: Path) -> None:
+    _, reader = _secrets()
+    cfg_path, art, db = _layout(tmp_path)
+    text = minimal_valid_toml(artifact_root=str(art), database_path=str(db))
+    text = text.replace(
+        'default_video_format = "mov"',
+        'default_video_format = "mov"\nvideo_formats = []',
+    )
+    with pytest.raises(ConfigurationError, match="video_formats"):
+        load_static_config(
+            text,
+            config_path=cfg_path,
+            secret_reader=reader,  # type: ignore[arg-type]
+            check_writable=False,
+        )
 
 
 @pytest.mark.unit

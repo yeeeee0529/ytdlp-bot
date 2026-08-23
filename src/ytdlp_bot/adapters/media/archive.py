@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ytdlp_bot.domain.jobs import archive_name_padding
 
-_TRUSTED_EXTENSIONS = frozenset({"mp4", "mp3", "zip"})
+_TRUSTED_EXTENSIONS = frozenset({"mp4", "mov", "mkv", "webm", "mp3", "zip"})
 _MAX_TITLE_UTF8 = 180
 
 

@@ -13,7 +13,13 @@ from ytdlp_bot.domain.commands import (
     build_command_arguments,
     parse_text_command,
 )
-from ytdlp_bot.domain.enums import AudioBitrate, CommandName, Platform, VideoQuality
+from ytdlp_bot.domain.enums import (
+    AudioBitrate,
+    CommandName,
+    Platform,
+    VideoFormat,
+    VideoQuality,
+)
 from ytdlp_bot.domain.errors import ValidationError
 from ytdlp_bot.domain.identity import Identity, MessageContext
 
@@ -33,11 +39,72 @@ def test_parse_ytdl_defaults_and_quality() -> None:
     assert cmd is CommandName.YTDL
     assert isinstance(args, YtdlArgs)
     assert args.quality is VideoQuality.BEST
+    assert args.format is VideoFormat.MOV
 
     cmd2, args2 = parse_text_command("/ytdl@MyBot https://example.com/v 720p")
     assert cmd2 is CommandName.YTDL
     assert isinstance(args2, YtdlArgs)
     assert args2.quality is VideoQuality.P720
+    assert args2.format is VideoFormat.MOV
+
+
+@pytest.mark.unit
+def test_parse_ytdl_format_positional() -> None:
+    _, args = parse_text_command("/ytdl https://example.com/v 1080p mkv")
+    assert isinstance(args, YtdlArgs)
+    assert args.quality is VideoQuality.P1080
+    assert args.format is VideoFormat.MKV
+
+    _, args2 = parse_text_command("/ytdl https://example.com/v best webm")
+    assert isinstance(args2, YtdlArgs)
+    assert args2.format is VideoFormat.WEBM
+
+    _, args3 = parse_text_command("/ytdl https://example.com/v mp4")
+    assert isinstance(args3, YtdlArgs)
+    assert args3.quality is VideoQuality.BEST
+    assert args3.format is VideoFormat.MP4
+
+    with pytest.raises(ValidationError):
+        parse_text_command("/ytdl https://example.com/v best avi")
+    with pytest.raises(ValidationError):
+        parse_text_command("/ytdl https://example.com/v best mkv extra")
+
+
+@pytest.mark.unit
+def test_parse_ytdl_config_default_format() -> None:
+    _, args = parse_text_command(
+        "/ytdl https://example.com/v", default_video_format=VideoFormat.MP4
+    )
+    assert isinstance(args, YtdlArgs)
+    assert args.format is VideoFormat.MP4
+
+
+@pytest.mark.unit
+def test_parse_ytdl_allowed_formats_enforced() -> None:
+    _, args = parse_text_command(
+        "/ytdl https://example.com/v mp4",
+        allowed_video_formats=(VideoFormat.MOV, VideoFormat.MP4),
+    )
+    assert isinstance(args, YtdlArgs)
+    assert args.format is VideoFormat.MP4
+    with pytest.raises(ValidationError):
+        parse_text_command(
+            "/ytdl https://example.com/v webm",
+            allowed_video_formats=(VideoFormat.MOV, VideoFormat.MP4),
+        )
+    with pytest.raises(ValidationError):
+        parse_text_command(
+            "/ytdl https://example.com/v",
+            default_video_format=VideoFormat.WEBM,
+            allowed_video_formats=(VideoFormat.MOV, VideoFormat.MP4),
+        )
+    with pytest.raises(ValidationError):
+        build_command_arguments(
+            CommandName.YTDL,
+            url="https://example.com/v",
+            format="mkv",
+            allowed_video_formats=(VideoFormat.MOV,),
+        )
 
 
 @pytest.mark.unit

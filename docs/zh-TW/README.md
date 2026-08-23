@@ -2,7 +2,7 @@
 
 ## 概要
 
-自架 Telegram / Discord 媒體下載機器人。使用者提交公開 HTTP(S) 網址；服務產出 MP4/MP3（或播放清單 ZIP）、回報進度、支援取消與狀態查詢，在平台上傳上限內直接上傳，否則簽發可重複使用的範圍下載連結。
+自架 Telegram / Discord 媒體下載機器人。使用者提交公開 HTTP(S) 網址；服務產出影片（MOV/MP4/MKV/WEBM）或 MP3（或播放清單 ZIP）、回報進度、支援取消與狀態查詢，在平台上傳上限內直接上傳，否則簽發可重複使用的範圍下載連結。
 
 ## 需求
 
@@ -36,6 +36,7 @@ uv run pytest
 - `artifacts.signing_secret_ref` — 至少 32 位元組熵
 - 選用的 `media.cookie_file_ref` — 指向營運者管理之 Netscape 格式 Cookie
   檔案的絕對 `file:` reference
+- `media.default_video_format` — `/ytdl` 未指定格式時的影片容器（預設 `mov`）
 - 至少啟用一個平台並提供 token
 - 靜態 `access.administrators` 無法透過聊天指令變更
 

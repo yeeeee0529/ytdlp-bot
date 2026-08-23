@@ -15,7 +15,13 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from ytdlp_bot.domain.enums import AccessMode, AudioBitrate, Platform, VideoQuality
+from ytdlp_bot.domain.enums import (
+    AccessMode,
+    AudioBitrate,
+    Platform,
+    VideoFormat,
+    VideoQuality,
+)
 from ytdlp_bot.domain.identity import Identity
 from ytdlp_bot.domain.settings import SETTINGS_CATALOG, SettingEffect, validate_setting_value
 
@@ -171,8 +177,10 @@ class NetworkConfig:
 class MediaConfig:
     video_qualities: tuple[VideoQuality, ...]
     audio_bitrates: tuple[AudioBitrate, ...]
+    video_formats: tuple[VideoFormat, ...]
     default_video_quality: VideoQuality
     default_audio_bitrate: AudioBitrate
+    default_video_format: VideoFormat
     network_attempts: int
     worker_heartbeat_seconds: int
     worker_stall_timeout_seconds: int
@@ -666,18 +674,30 @@ def load_static_config(
         ["best", "2160p", "1440p", "1080p", "720p", "480p", "360p"],
     )
     ab = media_raw.get("audio_bitrates", ["128k", "192k", "256k", "320k"])
+    vf = media_raw.get("video_formats", ["mov", "mp4", "mkv", "webm"])
     try:
         video_qualities = tuple(VideoQuality(x) for x in vq)
         audio_bitrates = tuple(AudioBitrate(x) for x in ab)
+        video_formats = tuple(VideoFormat(x) for x in vf)
         default_vq = VideoQuality(str(media_raw.get("default_video_quality", "best")))
         default_ab = AudioBitrate(str(media_raw.get("default_audio_bitrate", "320k")))
+        default_vf = VideoFormat(str(media_raw.get("default_video_format", "mov")))
     except ValueError as exc:
-        raise ConfigurationError("invalid media quality/bitrate enum") from exc
+        raise ConfigurationError("invalid media quality/bitrate/format enum") from exc
+    if not video_formats:
+        raise ConfigurationError("video_formats must not be empty", field="video_formats")
+    if default_vf not in video_formats:
+        raise ConfigurationError(
+            "default_video_format must be listed in video_formats",
+            field="default_video_format",
+        )
     media = MediaConfig(
         video_qualities=video_qualities,
         audio_bitrates=audio_bitrates,
+        video_formats=video_formats,
         default_video_quality=default_vq,
         default_audio_bitrate=default_ab,
+        default_video_format=default_vf,
         network_attempts=_get_int(media_raw, "network_attempts", 3, lo=1, hi=10),
         worker_heartbeat_seconds=_get_int(media_raw, "worker_heartbeat_seconds", 15, lo=5, hi=120),
         worker_stall_timeout_seconds=_get_int(
@@ -855,6 +875,7 @@ allowed_destination_ports = [80, 443]
 [media]
 default_video_quality = "best"
 default_audio_bitrate = "320k"
+default_video_format = "mov"
 
 [access]
 initial_mode = "allow_all"

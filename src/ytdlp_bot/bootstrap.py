@@ -56,6 +56,7 @@ from ytdlp_bot.domain.enums import (
     JobState,
     MediaMode,
     Platform,
+    VideoFormat,
     VideoQuality,
 )
 from ytdlp_bot.domain.errors import DomainError
@@ -235,10 +236,14 @@ async def bootstrap(
     telegram = TelegramPlatformAdapter(
         upload_limit_bytes=tg_cfg.upload_limit_bytes if tg_cfg else 50_000_000,
         bot_token=tg_cfg.token if tg_cfg and tg_cfg.enabled else "",
+        default_video_format=config.media.default_video_format,
+        allowed_video_formats=config.media.video_formats,
     )
     discord = DiscordPlatformAdapter(
         upload_limit_bytes=dc_cfg.upload_limit_bytes if dc_cfg else 10_485_760,
         bot_token=dc_cfg.token if dc_cfg and dc_cfg.enabled else "",
+        default_video_format=config.media.default_video_format,
+        allowed_video_formats=config.media.video_formats,
     )
     # Prefer telegram as default platform port for ack when enabled.
     platform_port = telegram if (tg_cfg and tg_cfg.enabled) else discord
@@ -386,11 +391,18 @@ async def bootstrap(
         ws = await store.create_job_workspace(job.job_id)
         quality = None
         bitrate = None
+        video_format = None
         if job.request_mode is MediaMode.VIDEO:
             try:
                 quality = VideoQuality(job.selected_preset)
             except ValueError:
                 quality = VideoQuality.BEST
+            try:
+                video_format = VideoFormat(job.video_format.value) if job.video_format else None
+            except ValueError:
+                video_format = None
+            if video_format is None:
+                video_format = config.media.default_video_format
         else:
             try:
                 bitrate = AudioBitrate(job.selected_preset)
@@ -407,6 +419,7 @@ async def bootstrap(
                 source_url=payload.source_url,
                 mode=job.request_mode,
                 video_quality=quality,
+                video_format=video_format,
                 audio_bitrate=bitrate,
                 workspace_path=ws,
                 proxy_url=config.network.outbound_proxy,

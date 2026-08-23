@@ -19,6 +19,7 @@ from ytdlp_bot.domain.enums import (
     MediaMode,
     MediaType,
     Platform,
+    VideoFormat,
 )
 from ytdlp_bot.domain.identity import ArtifactId, Identity, JobId, MessageContext
 from ytdlp_bot.domain.jobs import Artifact, Job, JobPayload
@@ -39,6 +40,7 @@ def _job(job_id: str = "J" * 22) -> Job:
         ),
         request_mode=MediaMode.VIDEO,
         selected_preset="best",
+        video_format=VideoFormat.MOV,
         source_display="https://example.com",
         state=JobState.QUEUED,
         dispatchable=True,
@@ -58,6 +60,7 @@ async def test_job_create_get_claim(tmp_path: Path) -> None:
         payloads = SqliteJobPayloadRepository(conn)
         created = await jobs.create(_job())
         assert created.version == 1
+        assert created.video_format is VideoFormat.MOV
         await payloads.put(
             JobPayload(
                 job_id=created.job_id,
@@ -113,6 +116,21 @@ async def test_artifact_lifecycle(tmp_path: Path) -> None:
             )
         )
         assert art.access_state.value == "available"
+        # Extended media types from migration 0003 insert and round-trip.
+        mov_job = await jobs.create(_job("M" * 22))
+        mov = await arts.create_available(
+            Artifact(
+                artifact_id=ArtifactId("B" * 22),
+                job_id=mov_job.job_id,
+                storage_key="T" * 22,
+                display_name="b.mov",
+                media_type=MediaType.VIDEO_MOV,
+                byte_size=10,
+                ready_at=now,
+                expires_at=now + timedelta(hours=1),
+            )
+        )
+        assert mov.media_type is MediaType.VIDEO_MOV
         pending = await arts.mark_deletion_pending(
             art.artifact_id,
             expected_version=art.version,

@@ -120,12 +120,14 @@ class JobService:
             preset = args.quality.value
             url = args.url
             quality = args.quality
+            video_format = args.format
             bitrate = None
         else:
             mode = MediaMode.AUDIO
             preset = args.bitrate.value
             url = args.url
             quality = None
+            video_format = None
             bitrate = args.bitrate
 
         try:
@@ -134,6 +136,7 @@ class JobService:
                 source_url=validated.normalized_url,
                 mode=mode,
                 video_quality=quality,
+                video_format=video_format,
                 audio_bitrate=bitrate,
             )
         except DomainError as exc:
@@ -149,6 +152,7 @@ class JobService:
             message_context=context,
             request_mode=mode,
             selected_preset=preset,
+            video_format=video_format,
             source_display=validated.source_display,
             state=JobState.QUEUED,
             dispatchable=False,

@@ -31,7 +31,7 @@ class CommandMenuEntry:
 def command_menu_entries() -> tuple[CommandMenuEntry, ...]:
     """Six canonical commands in stable order (menu and slash schema)."""
     return (
-        CommandMenuEntry(CommandName.YTDL.value, "下載影片為 MP4"),
+        CommandMenuEntry(CommandName.YTDL.value, "下載影片 MOV/MP4/MKV/WEBM 格式"),
         CommandMenuEntry(CommandName.YTMP3.value, "下載音訊為 MP3"),
         CommandMenuEntry(CommandName.YTDL_STATUS.value, "查詢工作狀態"),
         CommandMenuEntry(CommandName.YTDL_CANCEL.value, "取消工作"),

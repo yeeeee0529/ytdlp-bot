@@ -6,7 +6,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from ytdlp_bot.domain.enums import AudioBitrate, MediaMode, VideoQuality, WorkerPhase
+from ytdlp_bot.domain.enums import (
+    AudioBitrate,
+    MediaMode,
+    VideoFormat,
+    VideoQuality,
+    WorkerPhase,
+)
 from ytdlp_bot.domain.identity import JobId
 
 
@@ -24,6 +30,7 @@ class WorkerRequest:
     network_attempts: int
     correlation_id: str
     playlist_enabled: bool = True
+    video_format: VideoFormat | None = None
     cookie_file_path: str | None = None
 
 

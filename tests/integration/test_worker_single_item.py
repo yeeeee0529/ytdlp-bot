@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from ytdlp_bot.adapters.media.worker_supervisor import InProcessWorkerSupervisor
-from ytdlp_bot.domain.enums import MediaMode, VideoQuality
+from ytdlp_bot.domain.enums import MediaMode, VideoFormat, VideoQuality
 from ytdlp_bot.domain.identity import JobId
 from ytdlp_bot.ports.media import WorkerEvent, WorkerRequest
 
@@ -33,6 +33,7 @@ async def test_fixture_worker_success(tmp_path: Path) -> None:
             source_url="https://example.com/v",
             mode=MediaMode.VIDEO,
             video_quality=VideoQuality.BEST,
+            video_format=VideoFormat.MOV,
             audio_bitrate=None,
             workspace_path=str(ws),
             proxy_url=None,
@@ -51,4 +52,7 @@ async def test_fixture_worker_success(tmp_path: Path) -> None:
     kinds = [e.kind for e in sink.events]
     assert "artifact_candidate" in kinds
     assert "worker_succeeded" in kinds
-    assert any((ws / "video.mp4").exists() for _ in [0])
+    assert any((ws / "video.mov").exists() for _ in [0])
+    candidate = next(e for e in sink.events if e.kind == "artifact_candidate")
+    assert candidate.payload is not None
+    assert candidate.payload["media_type"] == "video/quicktime"

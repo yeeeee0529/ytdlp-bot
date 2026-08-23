@@ -14,7 +14,11 @@ from pathlib import Path
 
 from ytdlp_bot.adapters.media.worker_protocol import WorkerRequestMessage
 from ytdlp_bot.adapters.security.redaction import redact_value
-from ytdlp_bot.domain.enums import WorkerPhase
+from ytdlp_bot.domain.enums import VideoFormat, WorkerPhase
+from ytdlp_bot.domain.format_policy import (
+    media_extension_for_format,
+    media_type_for_format,
+)
 from ytdlp_bot.domain.identity import JobId
 from ytdlp_bot.ports.media import EventSink, WorkerEvent, WorkerRequest
 
@@ -39,6 +43,7 @@ class ProcessWorkerSupervisor:
             source_url=request.source_url,
             mode=request.mode.value,
             video_quality=request.video_quality.value if request.video_quality else None,
+            video_format=request.video_format.value if request.video_format else None,
             audio_bitrate=request.audio_bitrate.value if request.audio_bitrate else None,
             workspace_path=request.workspace_path,
             proxy_url=request.proxy_url,
@@ -237,6 +242,7 @@ class InProcessWorkerSupervisor:
             source_url=request.source_url,
             mode=request.mode.value,
             video_quality=request.video_quality.value if request.video_quality else None,
+            video_format=request.video_format.value if request.video_format else None,
             audio_bitrate=request.audio_bitrate.value if request.audio_bitrate else None,
             workspace_path=request.workspace_path,
             proxy_url=request.proxy_url,
@@ -308,10 +314,12 @@ async def default_fixture_runner(msg: WorkerRequestMessage, sink: EventSink) -> 
         media_type = "audio/mpeg"
         name = "audio.mp3"
     else:
-        out = workspace / "video.mp4"
+        fmt = VideoFormat(msg.video_format) if msg.video_format else VideoFormat.MOV
+        ext = media_extension_for_format(fmt)
+        out = workspace / f"video.{ext}"
         out.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64)
-        media_type = "video/mp4"
-        name = "video.mp4"
+        media_type = media_type_for_format(fmt).value
+        name = f"video.{ext}"
     await emit("phase_changed", phase=WorkerPhase.POST_PROCESSING.value)
     await emit(
         "artifact_candidate",

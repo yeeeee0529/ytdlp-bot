@@ -13,6 +13,7 @@ from ytdlp_bot.domain.enums import (
     CommandName,
     FailureCode,
     Platform,
+    VideoFormat,
     VideoQuality,
 )
 from ytdlp_bot.domain.errors import ValidationError, failure
@@ -33,6 +34,7 @@ _COMMAND_TOKEN_RE = re.compile(r"^/?(ytdl|ytmp3|ytdl_status|ytdl_cancel|ytdl_hel
 _SETTING_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 _DURATION_RE = re.compile(r"^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$")
 _BYTE_SIZE_RE = re.compile(r"^(\d+)([KMGTP]?i?B)?$", re.IGNORECASE)
+_ALL_FORMATS: tuple[VideoFormat, ...] = tuple(VideoFormat)
 
 # Telegram bot username suffix after command: /ytdl@MyBot
 _BOT_SUFFIX_RE = re.compile(r"^/([a-z0-9_]+)(?:@[A-Za-z0-9_]+)?$", re.IGNORECASE)
@@ -54,6 +56,7 @@ class YtdlArgs:
 
     url: str
     quality: VideoQuality = VideoQuality.BEST
+    format: VideoFormat = VideoFormat.MOV
 
 
 @dataclass(frozen=True, slots=True)
@@ -359,19 +362,37 @@ def _validate_url_field(url: str) -> str:
     return url
 
 
-def parse_ytdl_args(parts: list[str]) -> YtdlArgs:
+def parse_ytdl_args(
+    parts: list[str],
+    *,
+    default_format: VideoFormat = VideoFormat.MOV,
+    allowed_formats: tuple[VideoFormat, ...] = _ALL_FORMATS,
+) -> YtdlArgs:
     if not parts:
         raise _err("url is required for /ytdl")
     url = _validate_url_field(parts[0])
     quality = VideoQuality.BEST
+    fmt = default_format
     if len(parts) > 1:
         try:
             quality = VideoQuality(parts[1])
-        except ValueError as exc:
-            raise _err("invalid quality", value=parts[1][:16]) from exc
+        except ValueError:
+            # Second positional may be a format with default quality
+            # (format tokens never collide with quality tokens).
+            try:
+                fmt = VideoFormat(parts[1].lower())
+            except ValueError as exc:
+                raise _err("invalid quality", value=parts[1][:16]) from exc
     if len(parts) > 2:
+        try:
+            fmt = VideoFormat(parts[2].lower())
+        except ValueError as exc:
+            raise _err("invalid format", value=parts[2][:16]) from exc
+    if len(parts) > 3:
         raise _err("extra arguments rejected", command="ytdl")
-    return YtdlArgs(url=url, quality=quality)
+    if fmt not in allowed_formats:
+        raise _err("format not allowed", value=fmt.value)
+    return YtdlArgs(url=url, quality=quality, format=fmt)
 
 
 def parse_ytmp3_args(parts: list[str]) -> Ytmp3Args:
@@ -522,7 +543,12 @@ def parse_admin_args(parts: list[str]) -> AdminArgs:
     raise _err("unknown admin action", value=head[:32])
 
 
-def parse_text_command(text: str) -> tuple[CommandName, CommandArguments]:
+def parse_text_command(
+    text: str,
+    *,
+    default_video_format: VideoFormat = VideoFormat.MOV,
+    allowed_video_formats: tuple[VideoFormat, ...] = _ALL_FORMATS,
+) -> tuple[CommandName, CommandArguments]:
     """Parse a Telegram-style text command into canonical DTOs.
 
     The URL value is not altered beyond surrounding whitespace split; scheme
@@ -534,7 +560,9 @@ def parse_text_command(text: str) -> tuple[CommandName, CommandArguments]:
     command = normalize_command_token(parts[0])
     arg_parts = parts[1:]
     parsers = {
-        CommandName.YTDL: parse_ytdl_args,
+        CommandName.YTDL: lambda p: parse_ytdl_args(
+            p, default_format=default_video_format, allowed_formats=allowed_video_formats
+        ),
         CommandName.YTMP3: parse_ytmp3_args,
         CommandName.YTDL_STATUS: parse_status_args,
         CommandName.YTDL_CANCEL: parse_cancel_args,
@@ -553,13 +581,19 @@ def build_command_arguments(
     job_id: str | None = None,
     renew: bool = False,
     admin_action: AdminAction | None = None,
+    format: str | None = None,
+    default_video_format: VideoFormat = VideoFormat.MOV,
+    allowed_video_formats: tuple[VideoFormat, ...] = _ALL_FORMATS,
 ) -> CommandArguments:
     """Build arguments from Discord-style typed options."""
     if command is CommandName.YTDL:
         if url is None:
             raise _err("url is required")
         q = VideoQuality(quality) if quality else VideoQuality.BEST
-        return YtdlArgs(url=_validate_url_field(url), quality=q)
+        f = VideoFormat(format) if format else default_video_format
+        if f not in allowed_video_formats:
+            raise _err("format not allowed", value=f.value)
+        return YtdlArgs(url=_validate_url_field(url), quality=q, format=f)
     if command is CommandName.YTMP3:
         if url is None:
             raise _err("url is required")

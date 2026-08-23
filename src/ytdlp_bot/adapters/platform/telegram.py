@@ -23,7 +23,13 @@ from ytdlp_bot.adapters.platform.messages import (
     render_progress,
 )
 from ytdlp_bot.domain.commands import CommandRequest, CommandResult
-from ytdlp_bot.domain.enums import JobState, Platform, PlatformErrorCode, UploadOutcome
+from ytdlp_bot.domain.enums import (
+    JobState,
+    Platform,
+    PlatformErrorCode,
+    UploadOutcome,
+    VideoFormat,
+)
 from ytdlp_bot.domain.identity import JobId, MessageContext, MessageReference
 from ytdlp_bot.domain.progress import ArtifactDescriptor, FinalOutcomeView, ProgressView
 
@@ -40,6 +46,8 @@ class TelegramPlatformAdapter:
 
     upload_limit_bytes: int = 50_000_000
     bot_token: str = ""
+    default_video_format: VideoFormat = VideoFormat.MOV
+    allowed_video_formats: tuple[VideoFormat, ...] = tuple(VideoFormat)
     command_handler: CommandHandler | None = None
     access_probe: AccessProbe | None = None
     calls: list[tuple[str, object]] = field(default_factory=list)
@@ -110,6 +118,8 @@ class TelegramPlatformAdapter:
             text=text,
             upload_limit_bytes=self.upload_limit_bytes,
             received_at=received_at,
+            default_video_format=self.default_video_format,
+            allowed_video_formats=self.allowed_video_formats,
         )
 
     async def start_polling(self) -> None:

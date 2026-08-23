@@ -156,13 +156,15 @@ def options_for_request(
     proxy_url: str | None,
     network_attempts: int,
     cookie_file: str | None = None,
+    video_format: object | None = None,
 ) -> YtdlpOptions:
-    from ytdlp_bot.domain.enums import AudioBitrate, VideoQuality
+    from ytdlp_bot.domain.enums import AudioBitrate, VideoFormat, VideoQuality
 
     sel = build_format_selection(
         mode,
         quality=quality if isinstance(quality, VideoQuality) else None,
         bitrate=bitrate if isinstance(bitrate, AudioBitrate) else None,
+        video_format=video_format if isinstance(video_format, VideoFormat) else None,
     )
     # Prefer original title for the workspace filename; display_name is also
     # derived from metadata after download for Telegram / signed URLs.
@@ -325,7 +327,7 @@ def run_ytdlp_download(
         after = [
             p
             for p in workspace.rglob("*")
-            if p.is_file() and p.suffix.lower() in {".mp4", ".mp3", ".m4a", ".webm", ".mkv"}
+            if p.is_file() and p.suffix.lower() in {".mp4", ".mov", ".mp3", ".m4a", ".webm", ".mkv"}
         ]
     if not after:
         raise RuntimeError("yt-dlp produced no output file")

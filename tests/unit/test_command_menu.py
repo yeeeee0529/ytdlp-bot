@@ -40,7 +40,7 @@ def test_canonical_menu_has_six_commands() -> None:
 def test_menu_aligned_with_discord_registration() -> None:
     assert command_menu_names() == registered_command_names()
     desc = command_description_map()
-    assert desc[CommandName.YTDL] == "下載影片為 MP4"
+    assert desc[CommandName.YTDL] == "下載影片 MOV/MP4/MKV/WEBM 格式"
     assert desc[CommandName.YTDL_HELP]
 
 

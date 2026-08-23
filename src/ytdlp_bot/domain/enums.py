@@ -46,6 +46,15 @@ class VideoQuality(StrEnum):
     P360 = "360p"
 
 
+class VideoFormat(StrEnum):
+    """Video output container formats."""
+
+    MOV = "mov"
+    MP4 = "mp4"
+    MKV = "mkv"
+    WEBM = "webm"
+
+
 class AudioBitrate(StrEnum):
     """Accepted MP3 bitrates."""
 
@@ -104,6 +113,9 @@ class MediaType(StrEnum):
     """MIME type of a published artifact."""
 
     VIDEO_MP4 = "video/mp4"
+    VIDEO_MOV = "video/quicktime"
+    VIDEO_MKV = "video/x-matroska"
+    VIDEO_WEBM = "video/webm"
     AUDIO_MPEG = "audio/mpeg"
     APPLICATION_ZIP = "application/zip"
 

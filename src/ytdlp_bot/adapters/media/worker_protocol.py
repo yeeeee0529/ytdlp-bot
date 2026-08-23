@@ -6,7 +6,13 @@ import json
 from dataclasses import asdict, dataclass
 from typing import Any, Literal
 
-from ytdlp_bot.domain.enums import AudioBitrate, MediaMode, VideoQuality, WorkerPhase
+from ytdlp_bot.domain.enums import (
+    AudioBitrate,
+    MediaMode,
+    VideoFormat,
+    VideoQuality,
+    WorkerPhase,
+)
 from ytdlp_bot.domain.identity import JobId
 
 
@@ -17,6 +23,7 @@ class WorkerRequestMessage:
     source_url: str = ""
     mode: str = "video"
     video_quality: str | None = None
+    video_format: str | None = None
     audio_bitrate: str | None = None
     workspace_path: str = ""
     proxy_url: str | None = None
@@ -33,11 +40,15 @@ class WorkerRequestMessage:
         cookie_file_path = data.get("cookie_file_path")
         if cookie_file_path is not None and not isinstance(cookie_file_path, str):
             raise ValueError("cookie_file_path must be string or null")
+        video_format = data.get("video_format")
+        if video_format is not None and not isinstance(video_format, str):
+            raise ValueError("video_format must be string or null")
         return cls(
             job_id=str(data["job_id"]),
             source_url=str(data["source_url"]),
             mode=str(data["mode"]),
             video_quality=data.get("video_quality"),
+            video_format=video_format,
             audio_bitrate=data.get("audio_bitrate"),
             workspace_path=str(data["workspace_path"]),
             proxy_url=data.get("proxy_url"),
@@ -99,12 +110,14 @@ def request_from_domain(
     network_attempts: int,
     correlation_id: str,
     cookie_file_path: str | None = None,
+    video_format: VideoFormat | None = None,
 ) -> WorkerRequestMessage:
     return WorkerRequestMessage(
         job_id=job_id.value,
         source_url=source_url,
         mode=mode.value,
         video_quality=quality.value if quality else None,
+        video_format=video_format.value if video_format else None,
         audio_bitrate=bitrate.value if bitrate else None,
         workspace_path=workspace_path,
         proxy_url=proxy_url,

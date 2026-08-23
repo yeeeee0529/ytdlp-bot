@@ -13,7 +13,7 @@ from ytdlp_bot.adapters.platform.discord import (
     registered_command_names,
 )
 from ytdlp_bot.domain.commands import CommandName, HelpArgs, YtdlArgs, Ytmp3Args
-from ytdlp_bot.domain.enums import AudioBitrate, VideoQuality
+from ytdlp_bot.domain.enums import AudioBitrate, VideoFormat, VideoQuality
 
 
 @pytest.mark.unit
@@ -35,6 +35,9 @@ def test_canonical_six_command_schema_snapshot() -> None:
     quality_opt = next(o for o in by_name["ytdl"].options if o.name == "quality")
     assert VideoQuality.BEST.value in quality_opt.choices
     assert VideoQuality.P720.value in quality_opt.choices
+    format_opt = next(o for o in by_name["ytdl"].options if o.name == "format")
+    assert VideoFormat.MOV.value in format_opt.choices
+    assert VideoFormat.WEBM.value in format_opt.choices
     bitrate_opt = next(o for o in by_name["ytmp3"].options if o.name == "bitrate")
     assert AudioBitrate.K320.value in bitrate_opt.choices
     assert any(o.required for o in by_name["ytdl_cancel"].options if o.name == "job_id")
@@ -49,6 +52,15 @@ def test_adapter_schema_snapshot_matches_canonical() -> None:
     snap = adapter.command_schema_snapshot()
     assert [row["name"] for row in snap] == list(registered_command_names())
     assert all(row["description"] for row in snap)
+
+
+@pytest.mark.unit
+def test_schema_snapshot_respects_allowed_video_formats() -> None:
+    adapter = DiscordPlatformAdapter(allowed_video_formats=(VideoFormat.MOV, VideoFormat.MP4))
+    snap = adapter.command_schema_snapshot()
+    ytdl = next(row for row in snap if row["name"] == "ytdl")
+    fmt_opt = next(o for o in ytdl["options"] if o["name"] == "format")
+    assert fmt_opt["choices"] == ["mov", "mp4"]
 
 
 @pytest.mark.unit
@@ -123,7 +135,22 @@ def test_normalize_slash_all_six_commands() -> None:
     assert ytdl.command is CommandName.YTDL
     assert isinstance(ytdl.arguments, YtdlArgs)
     assert ytdl.arguments.quality is VideoQuality.P720
+    assert ytdl.arguments.format is VideoFormat.MOV
     assert ytdl.context.effective_upload_limit_bytes == 20_000_000
+
+    ytdl_mkv = adapter.normalize_slash(
+        interaction_id="1b",
+        user_id="9",
+        channel_id="3",
+        command=CommandName.YTDL,
+        url="https://example.com/v",
+        quality="720p",
+        format="mkv",
+        received_at=now,
+        upload_limit_bytes=20_000_000,
+    )
+    assert isinstance(ytdl_mkv.arguments, YtdlArgs)
+    assert ytdl_mkv.arguments.format is VideoFormat.MKV
 
     ytmp3 = adapter.normalize_slash(
         interaction_id="2",

@@ -16,6 +16,7 @@ from ytdlp_bot.domain.enums import (
     MediaMode,
     MediaType,
     PlaylistEntryState,
+    VideoFormat,
     VideoQuality,
     WarningCode,
 )
@@ -46,6 +47,7 @@ class DownloadRequest:
     source_url: str
     mode: MediaMode
     video_quality: VideoQuality | None = None
+    video_format: VideoFormat | None = None
     audio_bitrate: AudioBitrate | None = None
 
     def __post_init__(self) -> None:
@@ -56,6 +58,8 @@ class DownloadRequest:
         if self.mode is MediaMode.VIDEO:
             if self.video_quality is None:
                 raise _err("video mode requires video_quality")
+            if self.video_format is None:
+                raise _err("video mode requires video_format")
             if self.audio_bitrate is not None:
                 raise _err("video mode must not carry audio_bitrate")
         elif self.mode is MediaMode.AUDIO:
@@ -63,6 +67,8 @@ class DownloadRequest:
                 raise _err("audio mode requires audio_bitrate")
             if self.video_quality is not None:
                 raise _err("audio mode must not carry video_quality")
+            if self.video_format is not None:
+                raise _err("audio mode must not carry video_format")
         else:
             raise _err("unknown media mode")
 
@@ -91,6 +97,7 @@ class Job:
     selected_preset: str
     source_display: str
     state: JobState
+    video_format: VideoFormat | None = None
     kind: JobKind = JobKind.UNKNOWN
     progress: ProgressSnapshot | None = None
     warning_codes: tuple[WarningCode, ...] = ()
@@ -133,6 +140,7 @@ class Job:
             "owner": self.owner.to_dict(),
             "request_mode": self.request_mode.value,
             "selected_preset": self.selected_preset,
+            "video_format": self.video_format.value if self.video_format else None,
             "source_display": self.source_display,
             "state": self.state.value,
             "kind": self.kind.value,

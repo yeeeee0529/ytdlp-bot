@@ -14,6 +14,7 @@ from ytdlp_bot.domain.enums import (
     MediaType,
     Platform,
     PlaylistEntryState,
+    VideoFormat,
     VideoQuality,
     WorkerPhase,
 )
@@ -59,21 +60,40 @@ def test_download_request_invariants() -> None:
         source_url="https://ex.test/a",
         mode=MediaMode.VIDEO,
         video_quality=VideoQuality.BEST,
+        video_format=VideoFormat.MOV,
     )
     with pytest.raises(ValidationError):
         DownloadRequest(
             source_url="https://ex.test/a",
             mode=MediaMode.VIDEO,
             video_quality=VideoQuality.BEST,
+            video_format=VideoFormat.MOV,
             audio_bitrate=None,
         )
         DownloadRequest(
             source_url="https://ex.test/a",
             mode=MediaMode.VIDEO,
             video_quality=VideoQuality.BEST,
+            video_format=VideoFormat.MOV,
             audio_bitrate=__import__(
                 "ytdlp_bot.domain.enums", fromlist=["AudioBitrate"]
             ).AudioBitrate.K128,
+        )
+    # Video mode requires a format; audio mode must not carry one.
+    with pytest.raises(ValidationError):
+        DownloadRequest(
+            source_url="https://ex.test/a",
+            mode=MediaMode.VIDEO,
+            video_quality=VideoQuality.BEST,
+        )
+    with pytest.raises(ValidationError):
+        DownloadRequest(
+            source_url="https://ex.test/a",
+            mode=MediaMode.AUDIO,
+            audio_bitrate=__import__(
+                "ytdlp_bot.domain.enums", fromlist=["AudioBitrate"]
+            ).AudioBitrate.K128,
+            video_format=VideoFormat.MOV,
         )
 
 

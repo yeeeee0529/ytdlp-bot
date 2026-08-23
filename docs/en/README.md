@@ -2,7 +2,7 @@
 
 ## Overview
 
-Self-hosted Telegram and Discord media download bot. Users submit public HTTP(S) URLs; the service produces MP4/MP3 (or playlist ZIP) artifacts, reports progress, supports cancel/status, uploads directly under the platform limit, otherwise issues reusable signed range download links.
+Self-hosted Telegram and Discord media download bot. Users submit public HTTP(S) URLs; the service produces video artifacts (MOV/MP4/MKV/WEBM) or MP3 (or playlist ZIP), reports progress, supports cancel/status, uploads directly under the platform limit, otherwise issues reusable signed range download links.
 
 ## Requirements
 
@@ -36,6 +36,8 @@ Required highlights:
 - `artifacts.signing_secret_ref` — ≥ 32 bytes entropy
 - Optional `media.cookie_file_ref` — absolute `file:` reference to an
   operator-managed Netscape-format cookie file
+- `media.default_video_format` — video container when `/ytdl` omits the
+  format argument (default `mov`)
 - At least one platform enabled with a token secret
 - Static `access.administrators` cannot be changed via chat
 

@@ -1,6 +1,6 @@
 # yt-dlp Bot
 
-Self-hosted Telegram and Discord media download bot. Users submit public HTTP(S) URLs; the service produces MP4 or MP3 artifacts (or playlist ZIP archives), reports progress, supports cancellation and status, uploads directly when platform limits allow, and otherwise issues reusable signed download URLs.
+Self-hosted Telegram and Discord media download bot. Users submit public HTTP(S) URLs; the service produces video artifacts (MOV/MP4/MKV/WEBM) or MP3 (or playlist ZIP archives), reports progress, supports cancellation and status, uploads directly when platform limits allow, and otherwise issues reusable signed download URLs.
 
 ## Documentation
 

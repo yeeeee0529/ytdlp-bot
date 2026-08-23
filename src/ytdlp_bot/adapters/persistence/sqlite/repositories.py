@@ -39,12 +39,12 @@ class SqliteJobRepository:
             """
             INSERT INTO jobs (
               job_id, owner_platform, owner_user_id, request_mode, selected_preset,
-              source_display, media_kind, state, completion_outcome, context_json,
+              video_format, source_display, media_kind, state, completion_outcome, context_json,
               acknowledged_at, dispatchable, cancellation_requested,
               controller_instance_id, worker_instance_id, worker_lease_expires_at,
               last_worker_sequence, progress_json, warning_codes_json, error_code,
               error_detail, version, created_at, started_at, ready_at, terminal_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)
             """,
             (
                 job.job_id.value,
@@ -52,6 +52,7 @@ class SqliteJobRepository:
                 job.owner.user_id,
                 job.request_mode.value,
                 job.selected_preset,
+                job.video_format.value if job.video_format else None,
                 job.source_display,
                 job.kind.value,
                 job.state.value,

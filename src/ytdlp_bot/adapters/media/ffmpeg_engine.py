@@ -213,8 +213,8 @@ def probe_media(path: str, *, ffprobe_bin: str = "ffprobe") -> MediaProbe:
     # Fixture shortcuts used when ffprobe unavailable.
     if data.startswith(b"ID3") or path.endswith(".mp3"):
         return MediaProbe("mp3", 1.0, False, True, None, None, audio_bitrate=320000)
-    if b"ftyp" in data or path.endswith(".mp4"):
-        return MediaProbe("mp4", 1.0, True, True, 720, 1280, audio_bitrate=128000)
+    if b"ftyp" in data or path.endswith((".mp4", ".mov")):
+        return MediaProbe("mov,mp4", 1.0, True, True, 720, 1280, audio_bitrate=128000)
     try:
         proc = subprocess.run(
             [

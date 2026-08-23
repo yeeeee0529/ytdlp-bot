@@ -6,7 +6,14 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from ytdlp_bot.domain.enums import AudioBitrate, FailureCode, MediaMode, VideoQuality
+from ytdlp_bot.domain.enums import (
+    AudioBitrate,
+    FailureCode,
+    MediaMode,
+    MediaType,
+    VideoFormat,
+    VideoQuality,
+)
 from ytdlp_bot.domain.errors import ValidationError, failure
 
 # Height ceilings for non-best qualities.
@@ -57,6 +64,30 @@ class FormatSelection:
     processing_intent: ProcessingIntent = ProcessingIntent.NONE
     target_bitrate: AudioBitrate | None = None
     height_ceiling: int | None = None
+    video_format: VideoFormat | None = None
+
+
+def media_type_for_format(video_format: VideoFormat) -> MediaType:
+    """MIME type of the published artifact for a requested video container."""
+    mapping = {
+        VideoFormat.MOV: MediaType.VIDEO_MOV,
+        VideoFormat.MP4: MediaType.VIDEO_MP4,
+        VideoFormat.MKV: MediaType.VIDEO_MKV,
+        VideoFormat.WEBM: MediaType.VIDEO_WEBM,
+    }
+    return mapping[video_format]
+
+
+def media_extension_for_format(video_format: VideoFormat) -> str:
+    return video_format.value
+
+
+def media_type_for_extension(extension: str) -> MediaType | None:
+    """MIME type for a known container extension, else None."""
+    try:
+        return media_type_for_format(VideoFormat(extension.lower().lstrip(".")))
+    except ValueError:
+        return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,27 +241,39 @@ def build_format_selection(
     *,
     quality: VideoQuality | None = None,
     bitrate: AudioBitrate | None = None,
+    video_format: VideoFormat | None = None,
 ) -> FormatSelection:
     if mode is MediaMode.VIDEO:
+        fmt_sel = video_format or VideoFormat.MOV
         q = quality or VideoQuality.BEST
         height = _HEIGHT[q]
-        if height is None:
-            # Best MP4-compatible progressive/adaptive merge.
-            fmt = "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b"
+        ceiling = f"[height<=?{height}]" if height is not None else ""
+        if fmt_sel is VideoFormat.WEBM:
+            # WEBM only accepts VP8/VP9/AV1 + Opus/Vorbis; stay webm-native.
+            fmt = f"bv*{ceiling}[ext=webm]+ba[ext=webm]/b{ceiling}[ext=webm]/bv*{ceiling}[ext=webm]"
+        elif fmt_sel is VideoFormat.MKV:
+            # MKV accepts nearly any codec; merge best streams directly.
+            fmt = f"bv*{ceiling}+ba/b{ceiling}/bv*{ceiling}/b{ceiling}"
         else:
-            # Never silently exceed ceiling.
+            # MOV/MP4: prefer MP4-compatible streams (H.264/AAC both fit).
             fmt = (
-                f"bv*[height<=?{height}][ext=mp4]+ba[ext=m4a]/"
-                f"b[height<=?{height}][ext=mp4]/"
-                f"bv*[height<=?{height}]+ba/b[height<=?{height}]"
+                f"bv*{ceiling}[ext=mp4]+ba[ext=m4a]/b{ceiling}[ext=mp4]/bv*{ceiling}+ba/b{ceiling}"
             )
         return FormatSelection(
             mode=mode,
             format_string=fmt,
-            postprocessors=(),
-            merge_output_format="mp4",
+            # Remux guarantees the requested container even when yt-dlp picks a
+            # single pre-merged stream (merge_output_format alone is a no-op then).
+            postprocessors=(
+                {
+                    "key": "FFmpegVideoRemuxer",
+                    "preferedformat": fmt_sel.value,
+                },
+            ),
+            merge_output_format=fmt_sel.value,
             processing_intent=ProcessingIntent.MERGE,
             height_ceiling=height,
+            video_format=fmt_sel,
         )
     # Audio MP3
     br = bitrate or AudioBitrate.K320

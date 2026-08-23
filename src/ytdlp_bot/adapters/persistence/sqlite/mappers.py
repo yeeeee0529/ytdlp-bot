@@ -15,6 +15,7 @@ from ytdlp_bot.domain.enums import (
     MediaMode,
     MediaType,
     Platform,
+    VideoFormat,
     WarningCode,
     WorkerPhase,
 )
@@ -92,6 +93,7 @@ def job_from_row(row: Any) -> Job:
         message_context=message_context,
         request_mode=MediaMode(row["request_mode"]),
         selected_preset=str(row["selected_preset"]),
+        video_format=VideoFormat(row["video_format"]) if row["video_format"] else None,
         source_display=str(row["source_display"]),
         state=JobState(row["state"]),
         kind=JobKind(row["media_kind"]),

@@ -29,7 +29,14 @@ from ytdlp_bot.application.orchestrator import Orchestrator
 from ytdlp_bot.application.progress_reporter import ProgressReporter
 from ytdlp_bot.application.url_safety import UrlSafetyService
 from ytdlp_bot.domain.commands import YtdlArgs
-from ytdlp_bot.domain.enums import AccessMode, JobState, MediaMode, Platform, VideoQuality
+from ytdlp_bot.domain.enums import (
+    AccessMode,
+    JobState,
+    MediaMode,
+    Platform,
+    VideoFormat,
+    VideoQuality,
+)
 from ytdlp_bot.domain.identity import Identity, MessageContext
 from ytdlp_bot.ports.media import WorkerRequest
 
@@ -113,6 +120,7 @@ async def test_single_item_success_pipeline(tmp_path: Path) -> None:
             source_url="https://example.com/v",
             mode=MediaMode.VIDEO,
             video_quality=VideoQuality.BEST,
+            video_format=VideoFormat.MOV,
             audio_bitrate=None,
             workspace_path=ws,
             proxy_url=None,

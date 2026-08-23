@@ -33,12 +33,23 @@ from ytdlp_bot.adapters.media.ytdlp_engine import (
     run_ytdlp_download,
 )
 from ytdlp_bot.application.progress_reporter import ProgressReporter
-from ytdlp_bot.domain.enums import AudioBitrate, JobState, MediaMode, Platform, VideoQuality
+from ytdlp_bot.domain.enums import (
+    AudioBitrate,
+    JobState,
+    MediaMode,
+    MediaType,
+    Platform,
+    VideoFormat,
+    VideoQuality,
+)
 from ytdlp_bot.domain.format_policy import (
     ProcessingIntent,
     build_format_selection,
     decide_source_shape,
     height_within_ceiling,
+    media_extension_for_format,
+    media_type_for_extension,
+    media_type_for_format,
     sanitize_format_metadata,
     select_audio_format,
     select_video_format,
@@ -102,6 +113,65 @@ def test_source_shape_audio_only_and_silent_video() -> None:
 
     d3 = decide_source_shape(audio_only, mode=MediaMode.AUDIO)
     assert d3.ok and d3.processing_intent is ProcessingIntent.MP3_ENCODE
+
+
+@pytest.mark.unit
+def test_video_format_selection_per_container() -> None:
+    for fmt in VideoFormat:
+        sel = build_format_selection(MediaMode.VIDEO, video_format=fmt)
+        assert sel.video_format is fmt
+        assert sel.merge_output_format == fmt.value
+        assert sel.processing_intent is ProcessingIntent.MERGE
+        # Remux postprocessor guarantees the requested container even when
+        # yt-dlp picks a single pre-merged stream.
+        remux = sel.postprocessors[0]
+        assert remux["key"] == "FFmpegVideoRemuxer"
+        assert remux["preferedformat"] == fmt.value
+    # MOV/MP4 prefer mp4-compatible streams; MKV merges any; WEBM stays webm-native.
+    mov = build_format_selection(MediaMode.VIDEO)
+    assert mov.merge_output_format == "mov"
+    assert "ext=mp4" in mov.format_string
+    mkv = build_format_selection(MediaMode.VIDEO, video_format=VideoFormat.MKV)
+    assert "ext=mp4" not in mkv.format_string
+    assert "bv*+ba" in mkv.format_string
+    webm = build_format_selection(MediaMode.VIDEO, video_format=VideoFormat.WEBM)
+    assert "ext=webm" in webm.format_string
+    assert "[ext=mp4]" not in webm.format_string
+    ceiling = build_format_selection(
+        MediaMode.VIDEO, quality=VideoQuality.P1080, video_format=VideoFormat.MOV
+    )
+    assert "height<=?1080" in ceiling.format_string
+    assert ceiling.height_ceiling == 1080
+
+
+@pytest.mark.unit
+def test_media_type_mapping_per_format() -> None:
+    assert media_type_for_format(VideoFormat.MOV) is MediaType.VIDEO_MOV
+    assert media_type_for_format(VideoFormat.MP4) is MediaType.VIDEO_MP4
+    assert media_type_for_format(VideoFormat.MKV) is MediaType.VIDEO_MKV
+    assert media_type_for_format(VideoFormat.WEBM) is MediaType.VIDEO_WEBM
+    assert media_extension_for_format(VideoFormat.MOV) == "mov"
+    assert media_extension_for_format(VideoFormat.WEBM) == "webm"
+    assert media_type_for_extension("mkv") is MediaType.VIDEO_MKV
+    assert media_type_for_extension(".WEBM") is MediaType.VIDEO_WEBM
+    assert media_type_for_extension("bin") is None
+
+
+@pytest.mark.unit
+def test_options_for_request_forwards_video_format() -> None:
+    opts = options_for_request(
+        mode=MediaMode.VIDEO,
+        quality=VideoQuality.P720,
+        bitrate=None,
+        video_format=VideoFormat.MKV,
+        workspace="/tmp/ws",
+        proxy_url=None,
+        network_attempts=1,
+    )
+    assert opts.raw["merge_output_format"] == "mkv"
+    assert opts.raw["format"] == (
+        "bv*[height<=?720]+ba/b[height<=?720]/bv*[height<=?720]/b[height<=?720]"
+    )
 
 
 @pytest.mark.unit
