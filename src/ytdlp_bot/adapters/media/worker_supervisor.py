@@ -143,7 +143,9 @@ class ProcessWorkerSupervisor:
             err_text = ""
             if proc.stderr is not None:
                 err_raw = await proc.stderr.read()
-                err_text = redact_value(err_raw.decode("utf-8", errors="replace")[:800])
+                # 錯誤(ffmpeg stderr、traceback)位於輸出尾端, 保留尾部而非開頭。
+                # redact_string 的字串上限為 2048, 取尾部 2048 避免截斷時丟失錯誤行。
+                err_text = redact_value(err_raw.decode("utf-8", errors="replace")[-2048:])
             if rc != 0:
                 log.warning(
                     "worker exited non-zero",

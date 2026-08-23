@@ -641,3 +641,86 @@ async def test_progress_throttle_terminal_and_sequence() -> None:
     )
     assert len(calls) == 2
     assert height_within_ceiling(720, VideoQuality.P720)
+
+
+@pytest.mark.unit
+def test_options_for_request_forwards_debug_logger() -> None:
+    import logging
+
+    logger = logging.getLogger("test.ytdlp.debug")
+    opts = options_for_request(
+        mode=MediaMode.VIDEO,
+        quality=VideoQuality.P720,
+        bitrate=None,
+        workspace="/tmp/ws",
+        proxy_url=None,
+        network_attempts=1,
+        debug_logger=logger,
+    )
+    assert opts.raw["verbose"] is True
+    assert opts.raw["logger"] is logger
+    opts.assert_allowlisted()
+
+
+@pytest.mark.unit
+def test_options_without_debug_logger_stays_quiet() -> None:
+    opts = options_for_request(
+        mode=MediaMode.VIDEO,
+        quality=VideoQuality.P720,
+        bitrate=None,
+        workspace="/tmp/ws",
+        proxy_url=None,
+        network_attempts=1,
+    )
+    assert "verbose" not in opts.raw
+    assert "logger" not in opts.raw
+
+
+@pytest.mark.unit
+def test_debug_tail_buffer_keeps_recent_lines() -> None:
+    import logging
+
+    buffer = worker_entrypoint._DebugTailBuffer(max_lines=3)
+    logger = logging.getLogger("test.debug_tail")
+    logger.addHandler(buffer)
+    logger.setLevel(logging.DEBUG)
+    for i in range(5):
+        logger.debug("line %d", i)
+    snapshot = buffer.snapshot()
+    assert "line 2" in snapshot
+    assert "line 4" in snapshot
+    assert "line 0" not in snapshot
+
+
+@pytest.mark.unit
+def test_worker_failure_emits_debug_tail_to_stderr(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from yt_dlp.utils import DownloadError
+
+    request = WorkerRequestMessage(
+        job_id="J" * 22,
+        source_url="https://example.com/video",
+        mode=MediaMode.AUDIO.value,
+        audio_bitrate=AudioBitrate.K320.value,
+        workspace_path=str(tmp_path),
+        network_attempts=1,
+    )
+    monkeypatch.setattr(sys, "stdin", io.StringIO(request.to_json_line() + "\n"))
+
+    def fake_run(*args, **kwargs):
+        opts = args[1]
+        opts.raw["logger"].debug("ffmpeg stderr: No space left on device")
+        raise DownloadError("ERROR: Postprocessing: Stream #1:0 -> #0:1 (copy)")
+
+    monkeypatch.setattr(worker_entrypoint, "run_ytdlp_download", fake_run)
+
+    assert worker_entrypoint.main([]) == 1
+
+    captured = capsys.readouterr()
+    assert "No space left on device" in captured.err
+    assert "--- yt-dlp debug tail ---" in captured.err
+    events = [json.loads(line) for line in captured.out.splitlines()]
+    assert events[-1]["payload"]["error_code"] == "DOWNLOAD_FAILED"

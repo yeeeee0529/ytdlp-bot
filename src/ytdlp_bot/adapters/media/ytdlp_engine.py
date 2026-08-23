@@ -102,8 +102,14 @@ def build_ytdlp_options(
     network_attempts: int,
     outtmpl: str,
     cookie_file: str | None = None,
+    debug_logger: object | None = None,
 ) -> YtdlpOptions:
-    """Build a locked-down yt-dlp option dictionary."""
+    """Build a locked-down yt-dlp option dictionary.
+
+    When ``debug_logger`` is provided, yt-dlp runs in verbose mode and routes
+    its debug output (including the full ffmpeg stderr on postprocessing
+    failure) to that logger instead of the worker's stdout protocol.
+    """
     attempts = max(1, min(int(network_attempts), 3))
     opts: dict[str, Any] = {
         "format": selection.format_string,
@@ -141,6 +147,11 @@ def build_ytdlp_options(
         opts["postprocessors"] = list(selection.postprocessors)
     if proxy_url:
         opts["proxy"] = proxy_url
+    if debug_logger is not None:
+        # Verbose mode + logger lets yt-dlp write the complete ffmpeg stderr
+        # (write_debug) without polluting the worker stdout protocol.
+        opts["verbose"] = True
+        opts["logger"] = debug_logger
     # Never pass arbitrary user flags.
     result = YtdlpOptions(raw=opts, cookie_file=cookie_file)
     result.assert_allowlisted()
@@ -157,6 +168,7 @@ def options_for_request(
     network_attempts: int,
     cookie_file: str | None = None,
     video_format: object | None = None,
+    debug_logger: object | None = None,
 ) -> YtdlpOptions:
     from ytdlp_bot.domain.enums import AudioBitrate, VideoFormat, VideoQuality
 
@@ -176,6 +188,7 @@ def options_for_request(
         network_attempts=network_attempts,
         outtmpl=tmpl,
         cookie_file=cookie_file,
+        debug_logger=debug_logger,
     )
 
 

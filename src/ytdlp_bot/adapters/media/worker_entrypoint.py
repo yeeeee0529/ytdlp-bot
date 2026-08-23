@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import json
+import logging
 import sys
 import traceback
 from pathlib import Path
@@ -29,6 +31,42 @@ from ytdlp_bot.domain.format_policy import (
     media_type_for_extension,
     media_type_for_format,
 )
+
+
+class _DebugTailBuffer(logging.Handler):
+    """Bounded ring buffer of yt-dlp verbose lines (incl. full ffmpeg stderr)."""
+
+    def __init__(self, max_lines: int = 60) -> None:
+        super().__init__(level=logging.DEBUG)
+        self._lines: collections.deque[str] = collections.deque(maxlen=max_lines)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self._lines.append(self.format(record))
+
+    def snapshot(self, max_chars: int = 1800) -> str:
+        text = "\n".join(self._lines)
+        if len(text) > max_chars:
+            return text[-max_chars:]
+        return text
+
+
+def _make_ytdlp_debug_logger() -> tuple[logging.Logger, _DebugTailBuffer]:
+    """Logger that keeps yt-dlp verbose output (incl. ffmpeg stderr) for diagnostics.
+
+    Lines are mirrored to our stderr as they arrive and retained in a bounded
+    buffer; on failure the buffer tail is re-emitted so the supervisor sees the
+    full ffmpeg error last.
+    """
+    tail = _DebugTailBuffer()
+    logger = logging.getLogger("ytdlp_bot.worker.ytdlp_debug")
+    logger.setLevel(logging.DEBUG)
+    if not logger.handlers:
+        handler = logging.StreamHandler(sys.stderr)
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        logger.addHandler(handler)
+    logger.addHandler(tail)
+    logger.propagate = False
+    return logger, tail
 
 
 def _emit(
@@ -60,6 +98,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     seq = 0
+    debug_tail: _DebugTailBuffer | None = None
 
     def emit(event_type: str, phase: str | None = None, **payload: object) -> None:
         nonlocal seq
@@ -78,6 +117,7 @@ def main(argv: list[str] | None = None) -> int:
         current_phase = WorkerPhase.DOWNLOADING
         emit("phase_changed", phase=current_phase.value)
 
+        debug_logger, debug_tail = _make_ytdlp_debug_logger()
         opts = options_for_request(
             mode=mode,
             quality=quality,
@@ -87,6 +127,7 @@ def main(argv: list[str] | None = None) -> int:
             proxy_url=req.proxy_url,
             network_attempts=req.network_attempts,
             cookie_file=req.cookie_file_path,
+            debug_logger=debug_logger,
         )
         # Fixture mode for deterministic CI: YTDLP_BOT_FIXTURE_WORKER=1
         import os
@@ -140,7 +181,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     except Exception as exc:
         sys.stderr.write(f"worker failed: {type(exc).__name__}: {exc}\n")
-        sys.stderr.write(traceback.format_exc()[-500:])
+        sys.stderr.write(traceback.format_exc())
+        # 補上 yt-dlp verbose 尾部(含完整 ffmpeg stderr),
+        # 讓營運者日誌能看到真正失敗原因。
+        if debug_tail is not None:
+            tail = debug_tail.snapshot()
+            if tail.strip():
+                sys.stderr.write("--- yt-dlp debug tail ---\n")
+                sys.stderr.write(tail + "\n")
         error_code = FailureCode.INTERNAL_ERROR.value
         with contextlib.suppress(ImportError):
             from yt_dlp.utils import DownloadError  # type: ignore[import-untyped]
