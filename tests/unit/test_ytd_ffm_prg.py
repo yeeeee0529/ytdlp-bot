@@ -693,6 +693,24 @@ def test_debug_tail_buffer_keeps_recent_lines() -> None:
 
 
 @pytest.mark.unit
+def test_debug_tail_buffer_drops_error_level_traceback_lines() -> None:
+    import logging
+
+    buffer = worker_entrypoint._DebugTailBuffer(max_lines=20)
+    logger = logging.getLogger("test.debug_tail_error")
+    logger.addHandler(buffer)
+    logger.setLevel(logging.DEBUG)
+    logger.debug("ffmpeg stderr: No space left on device")
+    for i in range(10):
+        # yt-dlp trouble() 以 logger.error 輸出 postprocessing traceback,
+        # 不得佔滿 buffer 而擠掉 ffmpeg stderr debug 行。
+        logger.error("traceback line %d", i)
+    snapshot = buffer.snapshot()
+    assert "No space left on device" in snapshot
+    assert "traceback line 9" not in snapshot
+
+
+@pytest.mark.unit
 def test_worker_failure_emits_debug_tail_to_stderr(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,

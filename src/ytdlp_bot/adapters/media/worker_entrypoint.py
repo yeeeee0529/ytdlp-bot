@@ -34,16 +34,23 @@ from ytdlp_bot.domain.format_policy import (
 
 
 class _DebugTailBuffer(logging.Handler):
-    """Bounded ring buffer of yt-dlp verbose lines (incl. full ffmpeg stderr)."""
+    """Bounded ring buffer of yt-dlp debug lines (incl. full ffmpeg stderr).
 
-    def __init__(self, max_lines: int = 60) -> None:
+    Only DEBUG records are kept: yt-dlp writes the postprocessing traceback
+    via logger.error (trouble), which would otherwise crowd out the ffmpeg
+    stderr captured by write_debug (logger.debug).
+    """
+
+    def __init__(self, max_lines: int = 200) -> None:
         super().__init__(level=logging.DEBUG)
         self._lines: collections.deque[str] = collections.deque(maxlen=max_lines)
 
     def emit(self, record: logging.LogRecord) -> None:
+        if record.levelno != logging.DEBUG:
+            return
         self._lines.append(self.format(record))
 
-    def snapshot(self, max_chars: int = 1800) -> str:
+    def snapshot(self, max_chars: int = 4000) -> str:
         text = "\n".join(self._lines)
         if len(text) > max_chars:
             return text[-max_chars:]
@@ -60,7 +67,7 @@ def _make_ytdlp_debug_logger() -> tuple[logging.Logger, _DebugTailBuffer]:
     tail = _DebugTailBuffer()
     logger = logging.getLogger("ytdlp_bot.worker.ytdlp_debug")
     logger.setLevel(logging.DEBUG)
-    if not logger.handlers:
+    if not any(isinstance(h, logging.StreamHandler) for h in logger.handlers):
         handler = logging.StreamHandler(sys.stderr)
         handler.setFormatter(logging.Formatter("%(message)s"))
         logger.addHandler(handler)

@@ -144,8 +144,10 @@ class ProcessWorkerSupervisor:
             if proc.stderr is not None:
                 err_raw = await proc.stderr.read()
                 # 錯誤(ffmpeg stderr、traceback)位於輸出尾端, 保留尾部而非開頭。
-                # redact_string 的字串上限為 2048, 取尾部 2048 避免截斷時丟失錯誤行。
-                err_text = redact_value(err_raw.decode("utf-8", errors="replace")[-2048:])
+                # redact_string 的字串上限為 2048, 且 JsonFormatter 會對含
+                # "worker stderr: " 前綴的 message 二次 redact(保留前段),
+                # 因此取 1800 字元確保錯誤行不會被第二次截斷丟失。
+                err_text = redact_value(err_raw.decode("utf-8", errors="replace")[-1800:])
             if rc != 0:
                 log.warning(
                     "worker exited non-zero",
