@@ -683,6 +683,101 @@ def test_options_without_debug_logger_stays_quiet() -> None:
 
 
 @pytest.mark.unit
+def test_options_for_request_forwards_progress_hooks() -> None:
+    hooks = [lambda status: None]
+    opts = options_for_request(
+        mode=MediaMode.VIDEO,
+        quality=VideoQuality.P720,
+        bitrate=None,
+        workspace="/tmp/ws",
+        proxy_url=None,
+        network_attempts=1,
+        progress_hooks=hooks,
+    )
+    assert opts.raw["progress_hooks"] == hooks
+    # Console stays quiet; hooks still fire.
+    assert opts.raw["noprogress"] is True
+    opts.assert_allowlisted()
+
+
+@pytest.mark.unit
+def test_worker_emits_progress_changed_from_ytdlp_hook(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    request = WorkerRequestMessage(
+        job_id="J" * 22,
+        source_url="https://example.com/video",
+        mode=MediaMode.VIDEO.value,
+        video_quality=VideoQuality.P720.value,
+        video_format=VideoFormat.MOV.value,
+        workspace_path=str(tmp_path),
+        network_attempts=1,
+    )
+    monkeypatch.setattr(sys, "stdin", io.StringIO(request.to_json_line() + "\n"))
+
+    def fake_run(source_url, opts, *, workspace):
+        del source_url, workspace
+        hook = opts.raw["progress_hooks"][0]
+        hook(
+            {
+                "status": "downloading",
+                "downloaded_bytes": 10,
+                "total_bytes": 100,
+                "speed": 5,
+                "eta": 2,
+            }
+        )
+        out = tmp_path / "video.mov"
+        out.write_bytes(b"\x00\x00\x00\x18ftypqt  " + b"\x00" * 64)
+        return out, "fixture"
+
+    class Probe:
+        has_video = True
+        has_audio = True
+
+    monkeypatch.setattr(worker_entrypoint, "run_ytdlp_download", fake_run)
+    monkeypatch.setattr(worker_entrypoint, "ensure_local_input", lambda p, **_: p)
+    monkeypatch.setattr(worker_entrypoint, "probe_media", lambda _p: Probe())
+
+    assert worker_entrypoint.main([]) == 0
+
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    progress = [e for e in events if e["type"] == "progress_changed"]
+    assert progress
+    payload = progress[0]["payload"]
+    assert payload["downloaded_bytes"] == 10
+    assert payload["total_bytes"] == 100
+    assert payload["speed"] == 5
+    assert payload["eta"] == 2
+    assert events[-1]["type"] == "worker_succeeded"
+
+
+@pytest.mark.unit
+def test_worker_sigterm_emits_worker_cancelled(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    request = WorkerRequestMessage(
+        job_id="J" * 22,
+        source_url="https://example.com/video",
+        mode=MediaMode.VIDEO.value,
+        video_quality=VideoQuality.P720.value,
+        workspace_path=str(tmp_path),
+        network_attempts=1,
+    )
+    monkeypatch.setattr(sys, "stdin", io.StringIO(request.to_json_line() + "\n"))
+    monkeypatch.setattr(
+        worker_entrypoint,
+        "run_ytdlp_download",
+        lambda *args, **kwargs: (_ for _ in ()).throw(worker_entrypoint.WorkerCancelled()),
+    )
+
+    assert worker_entrypoint.main([]) == 0
+
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert events[-1]["type"] == "worker_cancelled"
+
+
+@pytest.mark.unit
 def test_debug_tail_buffer_keeps_recent_lines() -> None:
     import logging
 

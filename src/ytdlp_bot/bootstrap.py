@@ -29,6 +29,7 @@ from ytdlp_bot.adapters.persistence.sqlite.repositories import (
     SqliteSettingsRepository,
 )
 from ytdlp_bot.adapters.platform.discord import DiscordPlatformAdapter
+from ytdlp_bot.adapters.platform.router import PlatformRouter
 from ytdlp_bot.adapters.platform.telegram import TelegramPlatformAdapter
 from ytdlp_bot.adapters.security.logging_config import configure_logging
 from ytdlp_bot.adapters.security.metrics import InMemoryMetricsSink
@@ -53,6 +54,7 @@ from ytdlp_bot.application.url_safety import UrlSafetyService
 from ytdlp_bot.config import EffectiveConfig, load_config_from_path
 from ytdlp_bot.domain.enums import (
     AudioBitrate,
+    FailureCode,
     JobState,
     MediaMode,
     Platform,
@@ -230,7 +232,7 @@ async def bootstrap(
         max_redirects=config.network.max_redirects,
     )
 
-    # Platform adapters (tokens from config)
+    # Platform adapters (tokens from config).
     tg_cfg = config.platforms.get(Platform.TELEGRAM)
     dc_cfg = config.platforms.get(Platform.DISCORD)
     telegram = TelegramPlatformAdapter(
@@ -245,8 +247,8 @@ async def bootstrap(
         default_video_format=config.media.default_video_format,
         allowed_video_formats=config.media.video_formats,
     )
-    # Prefer telegram as default platform port for ack when enabled.
-    platform_port = telegram if (tg_cfg and tg_cfg.enabled) else discord
+    # Route every operation by the message's platform, not a fixed default.
+    platform_port = PlatformRouter({Platform.TELEGRAM: telegram, Platform.DISCORD: discord})
 
     job_service = JobService(
         auth=auth,
@@ -257,7 +259,10 @@ async def bootstrap(
         clock=clock,
         ids=ids,
         recent_limit=config.app.recent_jobs_limit,
+        cancel_grace_seconds=float(config.app.cancellation_grace_seconds),
+        link_lifetime_seconds=config.artifacts.link_expiry_seconds,
     )
+    job_service.artifacts = arts
 
     admin = AdminService(
         auth=auth,
@@ -280,6 +285,7 @@ async def bootstrap(
         config.artifacts.signing_secret.encode("utf-8"),
         public_base_url=config.artifacts.public_base_url,
     )
+    job_service.link_issuer = DownloadLinkIssuer(signer)
     capacity = CapacityManager(
         store=store,
         capacity_bytes=config.storage.capacity_bytes,
@@ -431,11 +437,55 @@ async def bootstrap(
             ),
             Sink(),
         )
+        # Hold the dispatcher slot until the worker actually terminates; this is
+        # what makes worker_concurrency bound real running workers.
+        await workers.wait_for_exit(job.job_id)
 
     async def claim_next(*, controller_id: str, now: datetime, expected_states: list[JobState]):
         return await jobs.claim_next(
             controller_id=controller_id, now=now, expected_states=expected_states
         )
+
+    async def fail_launched_job(job: Job, exc: BaseException) -> None:
+        """Terminate a job whose launch raised (workspace/capacity/spawn), so it
+        never stays stuck INSPECTING with no worker to emit a terminal event."""
+        log.error(
+            "launch failure; marking job failed",
+            extra={
+                "event": "job.launch_failure",
+                "job_id": job.job_id.value,
+                "error": type(exc).__name__,
+            },
+        )
+        with contextlib.suppress(Exception):
+            await payloads.delete(job.job_id)
+        current = await jobs.get(job.job_id) or job
+        if current.state not in {
+            JobState.FAILED,
+            JobState.CANCELLED,
+            JobState.CANCELLED_BY_RESTART,
+            JobState.COMPLETED,
+            JobState.COMPLETED_WITH_ERRORS,
+        }:
+            with contextlib.suppress(Exception):
+                await jobs.transition(
+                    current.job_id,
+                    expected_version=current.version,
+                    new_state=JobState.FAILED,
+                    error_code=FailureCode.INTERNAL_ERROR,
+                )
+            current = await jobs.get(job.job_id) or current
+        if current.message_reference is not None:
+            with contextlib.suppress(Exception):
+                await platform_port.send_final(
+                    current.message_reference,
+                    FinalOutcomeView(
+                        job_id=job.job_id,
+                        outcome="failed",
+                        message_key="outcome.failed",
+                        error_code=FailureCode.INTERNAL_ERROR,
+                    ),
+                )
 
     dispatcher = ClockAwareDispatcher(
         claim_next=claim_next,
@@ -443,7 +493,10 @@ async def bootstrap(
         controller_id="controller-1",
         concurrency=config.app.worker_concurrency,
         now_fn=clock.now,
+        on_launch_failure=fail_launched_job,
     )
+    job_service.workers = workers
+    job_service.notify_submitted = dispatcher.wake
 
     cleanup = CleanupService(
         jobs=jobs,

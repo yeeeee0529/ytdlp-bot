@@ -157,3 +157,42 @@ def test_user_error_and_helpers() -> None:
     assert "沒有權限" in text
     assert translate_state("queued") == "排隊中"
     assert "純音訊" in translate_failure(FailureCode.AUDIO_ONLY_SOURCE)
+
+
+def test_status_view_shows_warnings_and_error_code() -> None:
+    jid = JobId("D" * 22)
+    text = render_command_result(
+        StatusView(
+            job_id=jid,
+            state="failed",
+            phase="downloading",
+            percent=50,
+            warning_codes=("format_fallback",),
+            error_code="NO_MATCHING_FORMAT",
+        )
+    )
+    assert text is not None
+    assert "失敗" in text
+    assert "已套用安全格式策略" in text
+    assert "找不到可用格式" in text
+
+
+def test_status_renewed_includes_url() -> None:
+    jid = JobId("E" * 22)
+    text = render_command_result(
+        StatusView(
+            job_id=jid,
+            state="completed",
+            message_key="status.renewed",
+            renew_url="https://dl.example.invalid/v1/artifacts/x?exp=1&sig=a",
+        )
+    )
+    assert text is not None
+    assert "重新簽發" in text
+    assert "https://dl.example.invalid/v1/artifacts/x" in text
+
+
+def test_render_validating_notice() -> None:
+    from ytdlp_bot.adapters.platform.messages import render_validating
+
+    assert "正在驗證來源" in render_validating()

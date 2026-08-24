@@ -1,12 +1,13 @@
-"""Artifact delivery: direct upload or signed-link fallback."""
+"""Artifact delivery: direct upload (bounded retry) or signed-link fallback."""
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
-from ytdlp_bot.domain.enums import DeliveryPlan, FailureCode, UploadOutcome
+from ytdlp_bot.domain.enums import DeliveryPlan, UploadOutcome
 from ytdlp_bot.domain.identity import JobId, MessageContext, MessageReference
 from ytdlp_bot.domain.jobs import Artifact
 from ytdlp_bot.domain.progress import (
@@ -14,6 +15,10 @@ from ytdlp_bot.domain.progress import (
     DeliveryPlanDecision,
     DeliveryResult,
     FinalOutcomeView,
+)
+
+_RETRYABLE_UPLOAD_OUTCOMES = frozenset(
+    {UploadOutcome.TEMPORARILY_UNAVAILABLE, UploadOutcome.RATE_LIMITED}
 )
 
 
@@ -51,6 +56,8 @@ class DeliveryService:
     link_issuer: LinkIssuer
     link_lifetime_seconds: int
     path_resolver: ArtifactPathResolver | None = None
+    max_upload_attempts: int = 3
+    retry_delay_seconds: float = 1.0
 
     def plan_for(self, artifact: Artifact, limit_bytes: int) -> DeliveryPlanDecision:
         return DeliveryPlanDecision.decide(artifact.byte_size, limit_bytes)
@@ -67,6 +74,25 @@ class DeliveryService:
         url = getattr(link, "url", None)
         return url if isinstance(url, str) and url else None
 
+    async def _upload_with_retry(
+        self, context: MessageContext, descriptor: ArtifactDescriptor
+    ) -> tuple[UploadOutcome, int]:
+        """Attempt a direct upload with bounded retry on transient failures.
+
+        Returns (final outcome, number of attempts). Non-transient outcomes
+        (uploaded / too_large / forbidden / failed) stop the loop immediately.
+        """
+        outcome = UploadOutcome.FAILED
+        attempt = 0
+        while attempt < self.max_upload_attempts:
+            attempt += 1
+            outcome = await self.platform.upload_artifact(context, descriptor)
+            if outcome not in _RETRYABLE_UPLOAD_OUTCOMES:
+                break
+            if attempt < self.max_upload_attempts:
+                await asyncio.sleep(self.retry_delay_seconds)
+        return outcome, attempt
+
     async def deliver(
         self,
         *,
@@ -78,19 +104,20 @@ class DeliveryService:
         partial: bool = False,
     ) -> DeliveryResult:
         decision = self.plan_for(artifact, context.effective_upload_limit_bytes)
+        attempt_count = 1
+        upload_outcome: UploadOutcome | None = None
         if decision.plan is DeliveryPlan.DIRECT_UPLOAD:
             local_path = self._local_path(artifact.storage_key)
-            outcome = await self.platform.upload_artifact(
-                context,
-                ArtifactDescriptor(
-                    artifact_id=artifact.artifact_id.value,
-                    display_name=artifact.display_name,
-                    media_type=artifact.media_type.value,
-                    byte_size=artifact.byte_size,
-                    storage_key=artifact.storage_key,
-                    local_path=local_path,
-                ),
+            descriptor = ArtifactDescriptor(
+                artifact_id=artifact.artifact_id.value,
+                display_name=artifact.display_name,
+                media_type=artifact.media_type.value,
+                byte_size=artifact.byte_size,
+                storage_key=artifact.storage_key,
+                local_path=local_path,
             )
+            outcome, attempt_count = await self._upload_with_retry(context, descriptor)
+            upload_outcome = outcome
             if outcome is UploadOutcome.UPLOADED:
                 view = FinalOutcomeView(
                     job_id=job_id,
@@ -103,22 +130,14 @@ class DeliveryService:
                 await self.platform.send_final(message_reference, view)
                 return DeliveryResult(
                     plan=DeliveryPlan.DIRECT_UPLOAD,
-                    attempt_count=1,
+                    attempt_count=attempt_count,
                     upload_outcome=outcome,
                     platform_message=message_reference,
                 )
-            if outcome is not UploadOutcome.TOO_LARGE and outcome in {
-                UploadOutcome.TEMPORARILY_UNAVAILABLE,
-                UploadOutcome.RATE_LIMITED,
-            }:
-                return DeliveryResult(
-                    plan=DeliveryPlan.DIRECT_UPLOAD,
-                    attempt_count=1,
-                    upload_outcome=outcome,
-                    error_code=FailureCode.PLATFORM_UNAVAILABLE,
-                )
+            # Upload failed (too_large / transient after retries / forbidden /
+            # failed): fall through to the signed-link fallback below.
 
-        # Signed link path (too_large or planned signed_link).
+        # Signed link path (planned signed_link or upload failure fallback).
         link = self.link_issuer.issue(
             artifact_id=artifact.artifact_id.value,
             display_name=artifact.display_name,
@@ -141,9 +160,7 @@ class DeliveryService:
         expires = getattr(link, "expires_at", None)
         return DeliveryResult(
             plan=DeliveryPlan.SIGNED_LINK,
-            attempt_count=1,
-            upload_outcome=UploadOutcome.TOO_LARGE
-            if decision.plan is DeliveryPlan.DIRECT_UPLOAD
-            else None,
+            attempt_count=attempt_count if decision.plan is DeliveryPlan.DIRECT_UPLOAD else 1,
+            upload_outcome=upload_outcome,
             link_expires_at=expires,
         )

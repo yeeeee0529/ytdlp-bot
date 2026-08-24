@@ -92,6 +92,11 @@ def render_job_accepted(job_id: JobId | str, state: str | JobState) -> str:
     )
 
 
+def render_validating() -> str:
+    """Transient 'validating source' notice before slow network preflight."""
+    return format_message(_catalog(), "job.validating")
+
+
 def render_progress(view: ProgressView) -> str:
     """Human-readable progress edit text."""
     catalog = _catalog()
@@ -236,7 +241,7 @@ def render_command_result(
             if result.percent is not None
             else _label(catalog, "progress.percent.unknown")
         )
-        return format_message(
+        text = format_message(
             catalog,
             result.message_key or "status.view",
             job_id=result.job_id.value if result.job_id else _label(catalog, "value.unknown"),
@@ -244,5 +249,12 @@ def render_command_result(
             phase=translate_phase(result.phase, catalog),
             percent=percent,
         )
+        for code in result.warning_codes:
+            warn_key = f"warning.{str(code).lower()}"
+            if warn_key in catalog:
+                text = f"{text}\n{_label(catalog, warn_key)}"
+        if result.error_code:
+            text = f"{text}\n{translate_failure(result.error_code, catalog)}"
+        return text
 
     return _label(catalog, "value.unknown")

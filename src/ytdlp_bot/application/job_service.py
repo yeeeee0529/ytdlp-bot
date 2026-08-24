@@ -1,9 +1,11 @@
-"""Job submission, status, and cancellation coordination."""
+"""Job submission, status, renewal, and cancellation coordination."""
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
@@ -22,14 +24,22 @@ from ytdlp_bot.domain.commands import (
 )
 from ytdlp_bot.domain.enums import (
     USER_CANCELLABLE_STATES,
+    ArtifactAccessState,
     FailureCode,
     JobState,
     MediaMode,
 )
 from ytdlp_bot.domain.errors import AuthorizationError, DomainError, NotFoundError
-from ytdlp_bot.domain.identity import Identity, JobId, MessageContext, MessageReference
+from ytdlp_bot.domain.identity import (
+    ArtifactId,
+    Identity,
+    JobId,
+    MessageContext,
+    MessageReference,
+)
 from ytdlp_bot.domain.jobs import DownloadRequest, Job, JobPayload
 from ytdlp_bot.domain.progress import ProgressSnapshot
+from ytdlp_bot.ports.media import MediaWorkerSupervisor
 from ytdlp_bot.ports.results import Ok
 from ytdlp_bot.ports.system import Clock, IdGenerator
 
@@ -66,10 +76,33 @@ class PayloadRepo(Protocol):
     async def delete(self, job_id: JobId) -> None: ...
 
 
+class ArtifactRenewRepo(Protocol):
+    async def get_for_job(self, job_id: JobId) -> Any: ...
+    async def increment_token_version(
+        self, artifact_id: ArtifactId, *, expected_version: int
+    ) -> Any: ...
+
+
+class LinkIssuer(Protocol):
+    def issue(
+        self,
+        *,
+        artifact_id: str,
+        display_name: str,
+        token_version: int,
+        now: datetime,
+        link_lifetime_seconds: int,
+        artifact_expires_at: datetime,
+        job_id: str | None = None,
+    ) -> object: ...
+
+
 class PlatformAck(Protocol):
     async def acknowledge_job(
         self, context: MessageContext, job_id: JobId, initial_state: JobState
     ) -> MessageReference: ...
+
+    async def send_validating(self, context: MessageContext) -> None: ...
 
 
 @dataclass
@@ -83,6 +116,12 @@ class JobService:
     ids: IdGenerator
     recent_limit: int = 10
     _ack_locks: dict[str, asyncio.Lock] | None = None
+    workers: MediaWorkerSupervisor | None = None
+    cancel_grace_seconds: float = 10.0
+    notify_submitted: Callable[[], None] | None = None
+    artifacts: ArtifactRenewRepo | None = None
+    link_issuer: LinkIssuer | None = None
+    link_lifetime_seconds: int = 3600
 
     def __post_init__(self) -> None:
         if self._ack_locks is None:
@@ -114,6 +153,11 @@ class JobService:
                 message_key=exc.failure.user_message_key,
                 safe_context=self.auth.identity_context(identity),
             )
+
+        # Slow DNS / HTTP preflight can take tens of seconds — give immediate
+        # feedback before blocking on source validation.
+        with contextlib.suppress(Exception):
+            await self.platform.send_validating(context)
 
         if isinstance(args, YtdlArgs):
             mode = MediaMode.VIDEO
@@ -191,6 +235,10 @@ class JobService:
                     code=FailureCode.INTERNAL_ERROR,
                     message_key="failure.internal_error",
                 )
+        if self.notify_submitted is not None:
+            # Job is now dispatchable — wake the dispatcher immediately instead
+            # of waiting for the next idle recovery scan.
+            self.notify_submitted()
         log.info(
             "job accepted",
             extra={
@@ -240,6 +288,8 @@ class JobService:
                 message_key="failure.not_authorized",
                 safe_context=self.auth.identity_context(identity),
             )
+        if args.renew:
+            return await self._renew_link(job, identity)
         return StatusView(
             job_id=job.job_id,
             state=job.state.value,
@@ -248,6 +298,70 @@ class JobService:
             warning_codes=tuple(w.value for w in job.warning_codes),
             error_code=job.error_code.value if job.error_code else None,
             artifact_available=False,
+        )
+
+    async def _renew_link(self, job: Job, identity: Identity) -> CommandResult:
+        """Re-issue a signed download link for a completed job's artifact."""
+        if self.artifacts is None or self.link_issuer is None:
+            return UserError(
+                code=FailureCode.LINK_UNAVAILABLE,
+                message_key="failure.link_unavailable",
+            )
+        artifact = await self.artifacts.get_for_job(job.job_id)
+        if artifact is None or artifact.access_state is not ArtifactAccessState.AVAILABLE:
+            return StatusView(
+                job_id=job.job_id,
+                state=job.state.value,
+                message_key="failure.artifact_not_found",
+            )
+        refreshed = artifact
+        bump = getattr(self.artifacts, "increment_token_version", None)
+        if bump is not None:
+            # Concurrent renews race on the artifact version. If we lose the
+            # CAS, re-read the (already-revoked-then-bumped) version and retry;
+            # never sign with a stale token_version that a sibling just revoked.
+            for _attempt in range(3):
+                result = await bump(refreshed.artifact_id, expected_version=refreshed.version)
+                if isinstance(result, Ok):
+                    refreshed = result.value
+                    break
+                re_read = await self.artifacts.get_for_job(job.job_id)
+                refreshed = re_read
+                if re_read is None:
+                    break
+            else:
+                return UserError(
+                    code=FailureCode.LINK_UNAVAILABLE,
+                    message_key="failure.link_unavailable",
+                )
+        if refreshed is None or refreshed.access_state is not ArtifactAccessState.AVAILABLE:
+            # The artifact vanished or was scheduled for deletion while renewing;
+            # never issue a link for an unavailable artifact.
+            return StatusView(
+                job_id=job.job_id,
+                state=job.state.value,
+                message_key="failure.artifact_not_found",
+            )
+        link = self.link_issuer.issue(
+            artifact_id=refreshed.artifact_id.value,
+            display_name=refreshed.display_name,
+            token_version=refreshed.token_version,
+            now=self.clock.now(),
+            link_lifetime_seconds=self.link_lifetime_seconds,
+            artifact_expires_at=refreshed.expires_at,
+            job_id=job.job_id.value,
+        )
+        url = getattr(link, "url", None)
+        if not isinstance(url, str) or not url:
+            return UserError(
+                code=FailureCode.LINK_UNAVAILABLE,
+                message_key="failure.link_unavailable",
+            )
+        return StatusView(
+            job_id=job.job_id,
+            state=job.state.value,
+            message_key="status.renewed",
+            renew_url=url,
         )
 
     async def cancel(self, *, identity: Identity, args: CancelArgs) -> CommandResult:
@@ -265,29 +379,59 @@ class JobService:
                 state=job.state.value,
                 message_key="status.view",
             )
+        # A queued job has no running worker; active states do.
+        was_active = job.state is not JobState.QUEUED
+
         result = await self.jobs.request_cancellation(job.job_id, expected_version=job.version)
-        if isinstance(result, Ok):
-            if result.value.state is JobState.CANCELLING:
+        if not isinstance(result, Ok):
+            return UserError(
+                code=FailureCode.INTERNAL_ERROR,
+                message_key="failure.internal_error",
+            )
+        cancelling = result.value
+
+        if was_active and self.workers is not None:
+            # Request graceful stop (SIGTERM), wait for the grace period, then
+            # force-kill if the worker refuses to exit. The worker's terminal
+            # event (worker_cancelled) lets the orchestrator finalize the job.
+            await self.workers.request_cancel(job.job_id)
+            exited = await self.workers.wait_for_exit(job.job_id, timeout=self.cancel_grace_seconds)
+            if not exited:
+                await self.workers.force_terminate(job.job_id)
+
+        current = await self.jobs.get(job.job_id) or cancelling
+        if not was_active:
+            # No worker involvement: finalize cancellation here and confirm to user.
+            if current.state is JobState.CANCELLING:
                 fin = await self.jobs.transition(
-                    job.job_id,
-                    expected_version=result.value.version,
+                    current.job_id,
+                    expected_version=current.version,
                     new_state=JobState.CANCELLED,
                 )
                 if isinstance(fin, Ok):
+                    current = fin.value
                     await self.payloads.delete(job.job_id)
-                    return StatusView(
-                        job_id=job.job_id,
-                        state=JobState.CANCELLED.value,
-                        message_key="outcome.cancelled",
-                    )
+            if current.state is JobState.CANCELLED:
+                return StatusView(
+                    job_id=job.job_id,
+                    state=JobState.CANCELLED.value,
+                    message_key="outcome.cancelled",
+                )
             return StatusView(
                 job_id=job.job_id,
-                state=result.value.state.value,
+                state=current.state.value,
                 message_key="status.view",
             )
-        return UserError(
-            code=FailureCode.INTERNAL_ERROR,
-            message_key="failure.internal_error",
+
+        # Active job: the orchestrator finalizes to CANCELLED and posts the
+        # final outcome when the worker's terminal event arrives. Report the
+        # current state (cancelling/cancelled) without duplicating that message.
+        if current.state is JobState.CANCELLED:
+            await self.payloads.delete(job.job_id)
+        return StatusView(
+            job_id=job.job_id,
+            state=current.state.value,
+            message_key="status.view",
         )
 
     async def apply_progress(

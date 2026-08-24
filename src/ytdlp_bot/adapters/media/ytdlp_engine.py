@@ -103,12 +103,17 @@ def build_ytdlp_options(
     outtmpl: str,
     cookie_file: str | None = None,
     debug_logger: object | None = None,
+    progress_hooks: list[object] | None = None,
 ) -> YtdlpOptions:
     """Build a locked-down yt-dlp option dictionary.
 
     When ``debug_logger`` is provided, yt-dlp runs in verbose mode and routes
     its debug output (including the full ffmpeg stderr on postprocessing
     failure) to that logger instead of the worker's stdout protocol.
+
+    When ``progress_hooks`` is provided, yt-dlp invokes each hook with a
+    progress status dict as the download proceeds; the worker uses this to emit
+    real progress events (bytes/speed/ETA) to the controller.
     """
     attempts = max(1, min(int(network_attempts), 3))
     opts: dict[str, Any] = {
@@ -141,6 +146,9 @@ def build_ytdlp_options(
         "forceprint": {},
         "print_to_file": {},
     }
+    if progress_hooks:
+        # yt-dlp calls these regardless of noprogress; keep console quiet.
+        opts["progress_hooks"] = list(progress_hooks)
     if selection.merge_output_format:
         opts["merge_output_format"] = selection.merge_output_format
     if selection.postprocessors:
@@ -169,6 +177,7 @@ def options_for_request(
     cookie_file: str | None = None,
     video_format: object | None = None,
     debug_logger: object | None = None,
+    progress_hooks: list[object] | None = None,
 ) -> YtdlpOptions:
     from ytdlp_bot.domain.enums import AudioBitrate, VideoFormat, VideoQuality
 
@@ -189,6 +198,7 @@ def options_for_request(
         outtmpl=tmpl,
         cookie_file=cookie_file,
         debug_logger=debug_logger,
+        progress_hooks=progress_hooks,
     )
 
 

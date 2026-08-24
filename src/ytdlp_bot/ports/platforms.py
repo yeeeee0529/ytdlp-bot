@@ -20,6 +20,10 @@ class PlatformPort(Protocol):
         initial_state: JobState,
     ) -> MessageReference: ...
 
+    async def send_validating(self, context: MessageContext) -> None:
+        """Post a transient 'validating source' notice before slow URL checks."""
+        ...
+
     async def edit_progress(
         self,
         message_reference: MessageReference,

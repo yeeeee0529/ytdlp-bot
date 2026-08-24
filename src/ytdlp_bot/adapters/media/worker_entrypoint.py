@@ -7,6 +7,7 @@ import contextlib
 import json
 import logging
 import sys
+import time
 import traceback
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from ytdlp_bot.adapters.media.worker_protocol import WorkerRequestMessage, parse
 from ytdlp_bot.adapters.media.ytdlp_engine import (
     classify_ytdlp_error,
     options_for_request,
+    progress_hook_to_event,
     run_ytdlp_download,
 )
 from ytdlp_bot.domain.enums import (
@@ -76,6 +78,22 @@ def _make_ytdlp_debug_logger() -> tuple[logging.Logger, _DebugTailBuffer]:
     return logger, tail
 
 
+class WorkerCancelled(Exception):
+    """Raised when the worker receives SIGTERM (graceful cancellation)."""
+
+
+def _install_sigterm_handler() -> None:
+    """Convert SIGTERM into a catchable exception for graceful cancellation."""
+    import signal
+
+    def _handler(signum: int, frame: object) -> None:
+        del signum, frame
+        raise WorkerCancelled()
+
+    with contextlib.suppress(ValueError, OSError):
+        signal.signal(signal.SIGTERM, _handler)
+
+
 def _emit(
     event_type: str, sequence: int, job_id: str, phase: str | None = None, **payload: object
 ) -> None:
@@ -93,6 +111,7 @@ def _emit(
 def main(argv: list[str] | None = None) -> int:
     """Read one WorkerRequest JSON line from stdin and process media."""
     _ = argv
+    _install_sigterm_handler()
     current_phase = WorkerPhase.INSPECTING
     try:
         line = sys.stdin.readline()
@@ -125,6 +144,23 @@ def main(argv: list[str] | None = None) -> int:
         emit("phase_changed", phase=current_phase.value)
 
         debug_logger, debug_tail = _make_ytdlp_debug_logger()
+
+        # Emit real download progress (bytes/speed/ETA) to the controller.
+        # Throttled to ~1Hz so the NDJSON stream and DB edits stay bounded.
+        last_progress_emit = 0.0
+
+        def progress_hook(status: dict[str, object]) -> None:
+            nonlocal last_progress_emit
+            st = str(status.get("status") or "")
+            if st not in {"downloading", "finished"}:
+                return
+            now = time.monotonic()
+            if st == "downloading" and now - last_progress_emit < 1.0:
+                return
+            last_progress_emit = now
+            payload = progress_hook_to_event(status, sequence=0)["payload"]
+            emit("progress_changed", phase=WorkerPhase.DOWNLOADING.value, **payload)
+
         opts = options_for_request(
             mode=mode,
             quality=quality,
@@ -135,6 +171,7 @@ def main(argv: list[str] | None = None) -> int:
             network_attempts=req.network_attempts,
             cookie_file=req.cookie_file_path,
             debug_logger=debug_logger,
+            progress_hooks=[progress_hook],
         )
         # Fixture mode for deterministic CI: YTDLP_BOT_FIXTURE_WORKER=1
         import os
@@ -185,6 +222,13 @@ def main(argv: list[str] | None = None) -> int:
             byte_size=out.stat().st_size,
         )
         emit("worker_succeeded", phase=WorkerPhase.FINALIZING.value)
+        return 0
+    except WorkerCancelled:
+        with contextlib.suppress(Exception):
+            emit(
+                "worker_cancelled",
+                phase=current_phase.value,
+            )
         return 0
     except Exception as exc:
         sys.stderr.write(f"worker failed: {type(exc).__name__}: {exc}\n")

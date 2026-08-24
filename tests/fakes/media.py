@@ -35,6 +35,9 @@ class FakeMediaWorker:
         self.terminated.append(job_id)
         self._active.discard(job_id.value)
 
+    async def wait_for_exit(self, job_id: JobId, timeout: float | None = None) -> bool:
+        return True
+
     async def active_jobs(self) -> list[JobId]:
         return [JobId(v) for v in sorted(self._active)]
 

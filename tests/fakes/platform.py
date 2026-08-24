@@ -38,6 +38,9 @@ class FakePlatformPort:
         self.calls.append(("acknowledge_job", (context, job_id, initial_state, ref)))
         return ref
 
+    async def send_validating(self, context: MessageContext) -> None:
+        self.calls.append(("send_validating", context))
+
     async def edit_progress(
         self,
         message_reference: MessageReference,

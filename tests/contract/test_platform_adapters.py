@@ -65,6 +65,7 @@ async def test_platform_contract_suite(adapter_cls, platform: Platform) -> None:
     )
     jid = JobId("J" * 22)
     ref = await adapter.acknowledge_job(ctx, jid, JobState.QUEUED)
+    await adapter.send_validating(ctx)
     await adapter.edit_progress(
         ref,
         ProgressView(

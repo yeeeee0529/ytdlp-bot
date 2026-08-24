@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ from ytdlp_bot.adapters.platform.messages import (
     render_final,
     render_job_accepted,
     render_progress,
+    render_validating,
 )
 from ytdlp_bot.domain.commands import (
     AdminArgs,
@@ -549,6 +551,17 @@ class DiscordPlatformAdapter:
         )
         self.calls.append(("acknowledge_job", (job_id, initial_state, ref)))
         return ref
+
+    async def send_validating(self, context: MessageContext) -> None:
+        """Transient 'validating source' notice before slow DNS/HTTP preflight."""
+        self.calls.append(("send_validating", context))
+        if self._client is None:
+            return
+        channel = self._client.get_channel(int(context.chat_id))  # type: ignore[union-attr]
+        if channel is None:
+            return
+        with contextlib.suppress(Exception):
+            await channel.send(render_validating())  # type: ignore[union-attr]
 
     async def edit_progress(self, message_reference: MessageReference, view: ProgressView) -> None:
         self.calls.append(("edit_progress", (message_reference, view)))

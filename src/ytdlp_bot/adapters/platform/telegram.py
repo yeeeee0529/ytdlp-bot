@@ -21,6 +21,7 @@ from ytdlp_bot.adapters.platform.messages import (
     render_final,
     render_job_accepted,
     render_progress,
+    render_validating,
 )
 from ytdlp_bot.domain.commands import CommandRequest, CommandResult
 from ytdlp_bot.domain.enums import (
@@ -279,6 +280,21 @@ class TelegramPlatformAdapter:
         )
         self.calls.append(("acknowledge_job", (job_id, initial_state, ref)))
         return ref
+
+    async def send_validating(self, context: MessageContext) -> None:
+        """Transient 'validating source' notice before slow DNS/HTTP preflight."""
+        text = render_validating()
+        if self._bot is not None:
+            from aiogram import Bot
+
+            bot: Bot = self._bot  # type: ignore[assignment]
+            with contextlib.suppress(Exception):
+                await bot.send_message(
+                    chat_id=int(context.chat_id),
+                    text=text,
+                    reply_markup=self._command_reply_markup(),  # type: ignore[arg-type]
+                )
+        self.calls.append(("send_validating", context))
 
     async def edit_progress(self, message_reference: MessageReference, view: ProgressView) -> None:
         text = render_progress(view)

@@ -213,6 +213,33 @@ class ProcessWorkerSupervisor:
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(proc.wait(), timeout=2)
 
+    async def wait_for_exit(self, job_id: JobId, timeout: float | None = None) -> bool:
+        """Wait for the worker pump task to finish. True when it exited (or never
+        started); False only when the timeout elapses while still running."""
+        task = self._tasks.get(job_id.value)
+        if task is None:
+            return True
+        try:
+            if timeout is None:
+                await task
+            else:
+                # Shield the supervising pump: a timeout must NOT cancel it,
+                # otherwise its finally would drop the proc registry entry and
+                # the caller could no longer force_terminate a stuck worker.
+                await asyncio.wait_for(asyncio.shield(task), timeout=timeout)
+            return True
+        except TimeoutError:
+            return False
+        except asyncio.CancelledError:
+            # Only treat the worker task's own cancellation as a clean exit;
+            # re-raise if the caller itself is being cancelled.
+            if task.cancelled():
+                return True
+            raise
+        except Exception:
+            # Task finished with an error; the pump already handled cleanup.
+            return True
+
     async def active_jobs(self) -> list[JobId]:
         out: list[JobId] = []
         for key in sorted(self._procs):
@@ -280,6 +307,29 @@ class InProcessWorkerSupervisor:
 
     async def force_terminate(self, job_id: JobId) -> None:
         await self.request_cancel(job_id)
+
+    async def wait_for_exit(self, job_id: JobId, timeout: float | None = None) -> bool:
+        task = self._tasks.get(job_id.value)
+        if task is None:
+            return True
+        try:
+            if timeout is None:
+                await task
+            else:
+                # Shield so a timeout does not cancel the worker task; the caller
+                # can still force_terminate afterwards.
+                await asyncio.wait_for(asyncio.shield(task), timeout=timeout)
+            return True
+        except TimeoutError:
+            return False
+        except asyncio.CancelledError:
+            # request_cancel() cancelled this worker task; treat it as exited.
+            # Re-raise if the caller itself is being cancelled.
+            if task.cancelled():
+                return True
+            raise
+        except Exception:
+            return True
 
     async def active_jobs(self) -> list[JobId]:
         return [JobId(k) for k in sorted(self._tasks)]
