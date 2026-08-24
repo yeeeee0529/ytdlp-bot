@@ -262,7 +262,9 @@ class AdminService:
             job = await self.jobs.get(action.job_id)
             if job is None:
                 return UserError(
-                    code=FailureCode.NOT_AUTHORIZED, message_key="failure.not_authorized"
+                    code=FailureCode.NOT_FOUND,
+                    message_key="failure.job_not_found",
+                    safe_context=self.auth.identity_context(request.identity),
                 )
             version = getattr(job, "version", 0)
             state = getattr(job, "state", None)
@@ -297,7 +299,9 @@ class AdminService:
             art = await self.artifacts.get(action.artifact_id)
             if art is None:
                 return UserError(
-                    code=FailureCode.NOT_AUTHORIZED, message_key="failure.not_authorized"
+                    code=FailureCode.NOT_FOUND,
+                    message_key="failure.artifact_not_found",
+                    safe_context=self.auth.identity_context(request.identity),
                 )
             pending = await self.artifacts.mark_deletion_pending(
                 action.artifact_id,

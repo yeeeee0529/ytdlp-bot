@@ -127,3 +127,68 @@ async def test_admin_cancel_and_delete_artifact(tmp_path: Path) -> None:
     from ytdlp_bot.domain.enums import ArtifactAccessState
 
     assert gone.access_state is ArtifactAccessState.DELETED
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_admin_missing_job_and_artifact_are_not_authorization_errors(
+    tmp_path: Path,
+) -> None:
+    """Missing admin targets must report not-found, not not-authorized."""
+    admin = Identity(platform=Platform.TELEGRAM, user_id="99")
+    access = InMemoryAccessRepository(AccessMode.ALLOW_ALL)
+    jobs = InMemoryJobRepository()
+    arts = InMemoryArtifactRepository()
+    store = LocalArtifactStore(tmp_path / "s")
+    auth = AuthorizationService(
+        access=access, jobs=jobs, artifacts=arts, administrators=frozenset({admin})
+    )
+    settings = InMemorySettingsRepository({"retention_seconds": 43200, "capacity_bytes": 10**9})
+    svc = AdminService(
+        auth=auth,
+        settings=settings,
+        access=access,
+        confirmations=InMemoryAdminConfirmationRepository(),
+        id_confirmation=DeterministicIdGenerator(),
+        jobs=jobs,
+        artifacts=arts,
+        files=store,
+    )
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    ctx = MessageContext(
+        platform=Platform.TELEGRAM, chat_id="1", response_target="1", effective_upload_limit_bytes=1
+    )
+
+    cancel_res = await svc.handle(
+        CommandRequest(
+            request_id="1",
+            identity=admin,
+            context=ctx,
+            command=CommandName.YTDL_ADMIN,
+            arguments=AdminArgs(action=AdminCancel(job_id=JobId("X" * 22))),
+            received_at=now,
+        ),
+        AdminArgs(action=AdminCancel(job_id=JobId("X" * 22))),
+    )
+    assert cancel_res.kind == "user_error"
+    assert cancel_res.code.value == "NOT_FOUND"
+    assert cancel_res.message_key == "failure.job_not_found"
+    assert cancel_res.safe_context is not None
+    assert cancel_res.safe_context["identity"] == "telegram:99"
+
+    del_res = await svc.handle(
+        CommandRequest(
+            request_id="2",
+            identity=admin,
+            context=ctx,
+            command=CommandName.YTDL_ADMIN,
+            arguments=AdminArgs(action=AdminArtifactDelete(artifact_id=ArtifactId("Y" * 22))),
+            received_at=now,
+        ),
+        AdminArgs(action=AdminArtifactDelete(artifact_id=ArtifactId("Y" * 22))),
+    )
+    assert del_res.kind == "user_error"
+    assert del_res.code.value == "NOT_FOUND"
+    assert del_res.message_key == "failure.artifact_not_found"
+    assert del_res.safe_context is not None
+    assert del_res.safe_context["identity"] == "telegram:99"

@@ -74,6 +74,7 @@ def test_failure_codes_match_design_set() -> None:
         "INVALID_COMMAND",
         "ACKNOWLEDGEMENT_FAILED",
         "NOT_AUTHORIZED",
+        "NOT_FOUND",
         "INVALID_URL",
         "BLOCKED_DESTINATION",
         "UNSUPPORTED_SOURCE",
