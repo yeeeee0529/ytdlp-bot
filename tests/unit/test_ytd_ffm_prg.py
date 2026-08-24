@@ -131,10 +131,12 @@ def test_video_format_selection_per_container() -> None:
     mov = build_format_selection(MediaMode.VIDEO)
     assert mov.merge_output_format == "mov"
     assert "ext=mp4" in mov.format_string
-    # MOV 容器不支援 AV1: 格式選擇必須排除 av01, 否則 merge 到 .mov 失敗。
+    # MOV 容器不支援 AV1/VP9: 格式選擇必須排除兩者, 否則 merge 到 .mov 失敗。
     assert "[vcodec!~=av01]" in mov.format_string
+    assert "[vcodec!~=vp]" in mov.format_string
     mp4 = build_format_selection(MediaMode.VIDEO, video_format=VideoFormat.MP4)
     assert "[vcodec!~=av01]" not in mp4.format_string
+    assert "[vcodec!~=vp]" not in mp4.format_string
     mkv = build_format_selection(MediaMode.VIDEO, video_format=VideoFormat.MKV)
     assert "ext=mp4" not in mkv.format_string
     assert "bv*+ba" in mkv.format_string
