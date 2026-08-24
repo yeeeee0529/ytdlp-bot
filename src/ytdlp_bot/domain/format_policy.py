@@ -256,8 +256,13 @@ def build_format_selection(
             fmt = f"bv*{ceiling}+ba/b{ceiling}/bv*{ceiling}/b{ceiling}"
         else:
             # MOV/MP4: prefer MP4-compatible streams (H.264/AAC both fit).
+            # MOV 容器不支援 AV1(ffmpeg: av1 only supported in MP4 and AVIF),
+            # 排除 av01 避免 merge 到 .mov 時失敗; MP4 保留 AV1。
+            codec_filter = "[vcodec!~=av01]" if fmt_sel is VideoFormat.MOV else ""
             fmt = (
-                f"bv*{ceiling}[ext=mp4]+ba[ext=m4a]/b{ceiling}[ext=mp4]/bv*{ceiling}+ba/b{ceiling}"
+                f"bv*{ceiling}[ext=mp4]{codec_filter}+ba[ext=m4a]/"
+                f"b{ceiling}[ext=mp4]{codec_filter}/"
+                f"bv*{ceiling}{codec_filter}+ba/b{ceiling}{codec_filter}"
             )
         return FormatSelection(
             mode=mode,
