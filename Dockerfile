@@ -7,7 +7,7 @@ RUN apt-get update \
     && groupadd --gid 10001 ytdlp \
     && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin ytdlp
 
-COPY --from=ghcr.io/astral-sh/uv:0.7.8 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /usr/local/bin/uv
 
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
