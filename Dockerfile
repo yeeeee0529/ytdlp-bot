@@ -1,5 +1,5 @@
 # yt-dlp Bot application image (non-root, pinned tools).
-FROM python:3.13-slim-bookworm
+FROM python:3.13-slim-trixie
 
 # Apply Debian security updates so fixes are not limited by the base image refresh cadence.
 RUN apt-get update \
