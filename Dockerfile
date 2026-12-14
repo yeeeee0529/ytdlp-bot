@@ -1,7 +1,9 @@
 # yt-dlp Bot application image (non-root, pinned tools).
 FROM python:3.13-slim-bookworm
 
+# Apply Debian security updates so fixes are not limited by the base image refresh cadence.
 RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 ytdlp \
